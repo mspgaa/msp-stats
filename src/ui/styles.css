@@ -443,3 +443,7 @@ html, body { overscroll-behavior: none; }
 .combo-del { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; color: var(--muted); font-size: 14px; }
 .combo-del:active { background: var(--fill-press); color: var(--miss); }
 .combo-empty { padding: 10px 12px; }
+.combo-list { max-height: min(340px, 50vh); -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
+.combo-edit { margin-top: 4px; padding: 10px 12px; border-top: 1px solid var(--line); color: var(--muted); font-size: 14px; cursor: pointer; }
+.list-edit { display: grid; gap: 6px; max-height: 55vh; overflow-y: auto; }
+.le-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 4px 4px 4px 12px; border-radius: 14px; background: var(--fill); }

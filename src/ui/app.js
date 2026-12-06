@@ -237,10 +237,10 @@ function renderCombo(input) {
   const box = input.nextElementSibling;
   const id = input.dataset.list;
   const q = input.value.trim();
-  const hits = searchList(S.lists[id], q).slice(0, 8);
+  const hits = searchList(S.lists[id], q);
   const add = q && !isListed(S.lists[id], q) ? `<div class="combo-opt add" data-add="${esc(q)}">+ Add “${esc(q)}”</div>` : '';
-  box.innerHTML = hits.map((x) => `<div class="combo-opt" data-pick="${esc(x)}"><span>${esc(x)}</span><span class="combo-del" data-del="${esc(x)}" aria-label="Remove ${esc(x)}">✕</span></div>`).join('') + add
-    || `<div class="combo-empty muted">Type a name to add it</div>`;
+  const opts = hits.map((x) => `<div class="combo-opt" data-pick="${esc(x)}">${esc(x)}</div>`).join('') || (q ? '' : '<div class="combo-empty muted">Type a name to add it</div>');
+  box.innerHTML = add + opts + `<div class="combo-edit" data-edit-list>Edit this list…</div>`;
   box.hidden = false;
 }
 for (const input of document.querySelectorAll('[data-list]')) {
@@ -253,9 +253,8 @@ for (const input of document.querySelectorAll('[data-list]')) {
   box.addEventListener('pointerdown', (e) => {
     e.preventDefault();
     const id = input.dataset.list;
-    const del = e.target.closest('[data-del]');
     const opt = e.target.closest('[data-pick],[data-add]');
-    if (del) { S.lists[id] = removeFromList(S.lists[id], del.dataset.del); persist(saveList(id, S.lists[id])); renderCombo(input); return; }
+    if (e.target.closest('[data-edit-list]')) { box.hidden = true; input.blur(); openSheet({ kind: 'list', id }); return; }
     if (!opt) return;
     if (opt.dataset.add) rememberInList(id, opt.dataset.add);
     input.value = opt.dataset.pick ?? opt.dataset.add;
@@ -269,6 +268,15 @@ function handleSetupClick(b) {
   const d = b.dataset;
   if (b.id === 'setupBack') { S.editingSetup = false; startLive(); return true; }
   if (b.id === 'editSquad') openSheet({ kind: 'squad' });
+  else if (d.listDel !== undefined && S.sheet?.kind === 'list') {
+    const id = S.sheet.id;
+    if (S.sheet.armed === d.listDel) {
+      S.lists[id] = removeFromList(S.lists[id], d.listDel);
+      persist(saveList(id, S.lists[id]));
+      S.sheet.armed = null;
+    } else S.sheet.armed = d.listDel;
+    renderSheet();
+  } else if (d.close !== undefined && S.sheet?.kind === 'list') closeSheet();
   else if (d.sqAdd !== undefined) {
     const added = parseSquadText($('#sqPaste').value);
     if (!added.length) return true;
@@ -972,6 +980,12 @@ function renderSheet() {
       <p class="muted">Players on the pitch now. <b>Unsure</b> keeps the ${noun} and lists it at half time to fix.</p>
       <div class="formation scorer-pick">${rows}</div>
       <div class="row end"><button class="danger" data-scorer-cancel>Cancel ${noun}</button><button data-scorer-skip>Unsure</button></div>`;
+  } else if (sh.kind === 'list') {
+    const title = sh.id === 'venue' ? 'Venues' : 'Opposition teams';
+    d.innerHTML = `<h2>${title} (${S.lists[sh.id].length})</h2>
+      <p class="muted">Remove takes two taps, so nothing goes by accident. Add new names by typing them in the box on the match screen.</p>
+      <div class="list-edit">${S.lists[sh.id].map((x) => `<div class="le-row"><span>${esc(x)}</span><button class="small ${sh.armed === x ? 'danger' : ''}" data-list-del="${esc(x)}">${sh.armed === x ? 'Tap again to remove' : 'Remove'}</button></div>`).join('') || '<p class="muted">Empty.</p>'}</div>
+      <div class="row end"><button class="primary" data-close>Done</button></div>`;
   } else if (sh.kind === 'past') {
     d.innerHTML = pastSheetHtml();
   } else if (sh.kind === 'export') {
