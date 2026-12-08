@@ -99,3 +99,9 @@ export function formatDuration(ms) {
   const s = Math.floor(ms / 1000);
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
+
+// "Still logging?" nudge: true when the clock is running and nothing has
+// happened (event logged, clock started, nudge dismissed) for idleMin.
+export function idleNudgeDue(c, lastActivityAt, now, cfg = CONFIG) {
+  return isRunning(c) && lastActivityAt != null && now - lastActivityAt >= cfg.IDLE_PROMPT_MIN * 60000;
+}

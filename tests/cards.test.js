@@ -78,3 +78,12 @@ test('nextHalf remembers how long the half really lasted', () => {
   assert.equal(matchMs(2, 5 * MIN, n.played), 42 * MIN);
   assert.equal(matchMs(2, 5 * MIN, {}), 40 * MIN);
 });
+
+test('"still logging?" nudge: only with the clock running, after 5 quiet minutes', async () => {
+  const { idleNudgeDue } = await import('../src/clock.js');
+  const running = start(newClock(), 0);
+  assert.equal(idleNudgeDue(running, 0, 4 * MIN), false);
+  assert.equal(idleNudgeDue(running, 0, 5 * MIN), true);
+  assert.equal(idleNudgeDue(running, 2 * MIN, 5 * MIN), false);
+  assert.equal(idleNudgeDue(stop(running, 1), 0, 9 * MIN), false);
+});

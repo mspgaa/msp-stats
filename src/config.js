@@ -42,6 +42,9 @@ export const CONFIG = Object.freeze({
 
   // Recent-event squircles: how long the undo/edit window lasts.
   UNDO_WINDOW_MS: 5000,
+
+  // "Still logging?" nudge when the clock runs and nothing is logged for this long.
+  IDLE_PROMPT_MIN: 5,
   RECENT_MAX: 3,
 
   // Player number buttons

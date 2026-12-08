@@ -38,6 +38,7 @@ const S = {
   sheet: null, // what the dialog is showing: { kind, id? }
   squad: [], // the long list, saved on the device
   subMode: null, // making a sub: { onId, blood }
+  lastActivity: null, // for the "still logging?" nudge
   binKey: '', // who's in the sin bin / off now, to redraw when it changes
   lastColours: null, // MSP colours used last match
   picks: {}, // setup screen: { playerId: { role: 'start'|'sub'|'out', number } }
@@ -540,6 +541,7 @@ function logEvent(fields) {
     timeMs: Clock.elapsedMs(S.meta.clock, t), now: t,
   });
   S.log = appendEvent(S.log, ev);
+  S.lastActivity = t;
   persist(saveEvent(ev));
   S.recent = [...S.recent, { id: ev.id, at: t }].slice(-CONFIG.RECENT_MAX);
   setTimeout(renderRecent, CONFIG.UNDO_WINDOW_MS + 50);
@@ -600,6 +602,7 @@ let pitch;
 function startLive() {
   banner('');
   if (!pitch) pitch = createPitch($('#pitch'), { onTap });
+  S.lastActivity = now();
   show('live');
   render();
 }
@@ -912,6 +915,7 @@ function renderClock() {
     const ms = Clock.msSince(lastScore(S.log, team), c, now());
     $(id).textContent = ms == null ? 'no score yet' : `last score ${Clock.formatDuration(ms)} ago`;
   }
+  $('#idleNudge').hidden = !Clock.idleNudgeDue(c, S.lastActivity, now());
   if (renderSinBin()) render();
 }
 setInterval(() => S.meta && !$('#live').hidden && renderClock(), 500);
@@ -1209,6 +1213,7 @@ document.addEventListener('click', (e) => {
   else if (d.subStart !== undefined) { S.subMode = { onId: null, blood: false }; render(); }
   else if (d.subOn) { S.subMode = { ...S.subMode, onId: d.subOn }; render(); }
   else if (d.subCancel !== undefined) { S.subMode = null; render(); }
+  else if (b.id === 'idleNudge') { S.lastActivity = now(); $('#idleNudge').hidden = true; }
   else if (d.cardStart !== undefined) openSheet({ kind: 'card', team: 'ours', colour: null, player: null });
   else if (S.sheet?.kind === 'card' && d.cardTeam) { S.sheet = { ...S.sheet, team: d.cardTeam, player: null }; renderSheet(); }
   else if (S.sheet?.kind === 'card' && d.cardColour) { S.sheet.colour = d.cardColour; renderSheet(); }
@@ -1255,6 +1260,7 @@ document.addEventListener('click', (e) => {
   else if (b.id === 'clockToggle') {
     const c = S.meta.clock;
     S.meta = { ...S.meta, clock: Clock.isRunning(c) ? Clock.stop(c, now()) : Clock.start(c, now()) };
+    S.lastActivity = now();
     saveMeta(); renderClock();
   } else if (d.nudge) { S.meta = { ...S.meta, clock: Clock.nudge(S.meta.clock, Number(d.nudge), now()) }; saveMeta(); renderClock(); }
   else if (b.id === 'nextHalf') openSheet({ kind: 'half' });
