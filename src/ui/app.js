@@ -701,7 +701,9 @@ function attackPanel() {
 ${S.subMode ? '' : `    <label class="toggle inline"><input type="checkbox" id="fromFree" ${p.fromFree ? 'checked' : ''}><span>From a free</span></label>
     <div class="outs">${btn('point', 'score')}${btn('two_point', 'score')}${btn('goal', 'score')}</div>
     <div class="outs">${btn('wide', 'miss')}${btn('short', 'miss')}${btn('blocked', 'miss')}</div>
-    <div class="outs one">${btn('turnover', 'neutral')}</div>`}`;
+    ${S.meta.tracked?.turnovers
+    ? `<div class="outs">${btn('turnover', 'neutral')}<button class="out score" data-to="won">T/O won</button><button class="out miss" data-to="lost">T/O lost (no attack)</button></div>`
+    : `<div class="outs one">${btn('turnover', 'neutral')}</div>`}`}`;
 }
 
 function kickoutButtons(attr = 'data-ko') {
@@ -817,6 +819,14 @@ function renderStatsView() {
       ${row('Shots from frees', (s) => cell(s.shots.fromFree))}
       ${row('Wides', (s) => s.attacks.byOutcome.wide)}
     </table></div>`;
+  if (m.tracked.turnovers) {
+    const who = (t) => (t.mostLost ? `${esc(playerText(t.mostLost.player))} (${t.mostLost.n})` : '–');
+    html += `<h3>${tdot('us')}${US} turnovers</h3><div class="scroll"><table class="stats-table">${head}
+      ${row('Won / lost', (s) => `${s.turnovers.won} / ${s.turnovers.lost}`)}
+      ${row('Balance', (s) => (s.turnovers.balance > 0 ? `+${s.turnovers.balance}` : s.turnovers.balance))}
+      ${row('Lost most', (s) => who(s.turnovers))}
+    </table></div>`;
+  }
   const cc = (k) => { const c = cols.at(-1).sum.cards[k]; return [['Y', c.yellow], ['B', c.black], ['R', c.red]].filter(([, n]) => n).map(([l, n]) => `${n}${l}`).join(' ') || 'none'; };
   if (activeEvents(S.log).some((e) => e.type === 'card')) html += `<p class="muted small">Cards: ${US} ${cc('ours')} · ${esc(them())} ${cc('theirs')}</p>`;
   if (m.tracked.kickouts_ours) {
@@ -937,7 +947,7 @@ function renderRecent() {
   S.recent = S.recent.filter((r) => t - r.at < CONFIG.UNDO_WINDOW_MS && byId(r.id) && !byId(r.id).deleted);
   $('#recent').innerHTML = S.recent.map((r) => {
     const ev = byId(r.id);
-    const cls = ev.type === 'attack' ? (outcomeDef('attack', ev.outcome).score ? 'score' : isShot(ev) ? 'miss' : 'neutral') : ev.type === 'kickout' ? (kickoutWeWon(ev) ? 'score' : 'miss') : 'neutral';
+    const cls = ev.type === 'turnover' ? (ev.outcome === 'won' ? 'score' : 'miss') : ev.type === 'attack' ? (outcomeDef('attack', ev.outcome).score ? 'score' : isShot(ev) ? 'miss' : 'neutral') : ev.type === 'kickout' ? (kickoutWeWon(ev) ? 'score' : 'miss') : 'neutral';
     return `<button class="squircle ${cls}" data-recent="${r.id}" style="--dur:${CONFIG.UNDO_WINDOW_MS}ms;--delay:${r.at - t}ms">
       <svg viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="16" pathLength="100"></circle></svg>
       <span>${esc(shortLabel(ev))}</span><small>tap to fix</small></button>`;
@@ -992,6 +1002,9 @@ function renderSheet() {
         <label class="toggle inline"><input type="checkbox" data-set-free ${ev.fromFree ? 'checked' : ''}><span>From a free</span></label>`;
     } else if (ev.type === 'kickout') {
       body = kickoutButtons('data-set-ko');
+    } else if (ev.type === 'turnover') {
+      body = `<div class="outs two">${Object.entries(o).map(([k, v]) => `<button class="out ${ev.outcome === k ? 'on' : ''}" data-set-to="${k}">${v.label}</button>`).join('')}</div>
+        <h3>Player</h3>${playerChips(ev.player, 'data-set-player')}`;
     } else if (ev.type === 'card') {
       body = `${cardColourButtons(ev.outcome, 'data-set-card')}
         <h3>Player</h3>${ev.team === 'ours' ? playerChips(ev.player, 'data-set-player') : oppNumberChips(ev.player, 'data-set-player')}`;
@@ -1062,10 +1075,11 @@ function renderSheet() {
     const chip = (n, p) => `<button class="chip ${p ? 'named' : ''}" data-scorer="${n}">${p ? nameTag(p) : n}</button>`;
     const slots = lineup.length ? fieldState(lineup, S.log).slots : null;
     const rows = FORMATION_ROWS.map((r) => `<div class="frow">${r.map((i) => (slots ? (slots[i - 1] ? chip(slots[i - 1].number, slots[i - 1]) : '<span class="chip empty"></span>') : chip(i))).join('')}</div>`).join('');
-    const def = EVENT_TYPES.attack.outcomes[ev.outcome];
+    const def = outcomeDef(ev.type, ev.outcome);
     const what = def.label.toLowerCase();
-    const noun = def.score ? 'score' : def.shot ? 'shot' : 'attack';
-    const ask = def.score ? `Who scored the ${esc(what)}?` : def.shot ? `Who took the shot? (${esc(what)})` : 'Who had the ball? (turnover)';
+    const noun = ev.type === 'turnover' ? 'turnover' : def.score ? 'score' : def.shot ? 'shot' : 'attack';
+    const ask = ev.type === 'turnover' ? (ev.outcome === 'won' ? 'Who won the ball back?' : 'Who lost the ball?')
+      : def.score ? `Who scored the ${esc(what)}?` : def.shot ? `Who took the shot? (${esc(what)})` : 'Who had the ball? (turnover)';
     d.innerHTML = `<h2>${ask}</h2>
       <p class="muted">Players on the pitch now. <b>Unsure</b> keeps the ${noun} and lists it at half time to fix.</p>
       <div class="formation scorer-pick">${rows}</div>
@@ -1220,7 +1234,7 @@ document.addEventListener('click', (e) => {
   const inSheet = !!b.closest('#sheet');
   const editing = inSheet && S.sheet?.kind === 'edit' ? byId(S.sheet.id) : null;
   // Nothing is logged while the clock is stopped (corrections to their score are fine).
-  const logs = d.attack || d.ko || (d.opp && Number(d.delta) > 0) || (d.fieldPlayer && S.subMode?.onId) || d.cardLog !== undefined;
+  const logs = d.attack || d.to || d.ko || (d.opp && Number(d.delta) > 0) || (d.fieldPlayer && S.subMode?.onId) || d.cardLog !== undefined;
   if (logs && !Clock.isRunning(S.meta.clock)) { clockReminder(); return; }
 
   if (d.mode) { S.mode = d.mode; S.pending = blankPending(); render(); }
@@ -1239,6 +1253,7 @@ document.addEventListener('click', (e) => {
     closeSheet();
     logEvent({ type: 'card', team, outcome: colour, player, playerId: team === 'ours' ? undefined : null });
   }
+  else if (editing && d.setTo) patchEvent(editing.id, { outcome: d.setTo });
   else if (editing && d.setCard) patchEvent(editing.id, { outcome: d.setCard });
   else if (d.fieldPlayer) {
     const n = Number(d.fieldPlayer);
@@ -1260,6 +1275,12 @@ document.addEventListener('click', (e) => {
     render();
     // A shot with no player picked: ask who took it (players on the pitch now).
     if (p.player == null && (shot || S.meta.tracked?.player_on_attacks !== false)) openSheet({ kind: 'scorer', id: ev.id });
+  } else if (d.to) {
+    const p = S.pending;
+    const ev = logEvent({ type: 'turnover', outcome: d.to, player: p.player });
+    S.pending = blankPending();
+    render();
+    if (p.player == null) openSheet({ kind: 'scorer', id: ev.id });
   } else if (d.ko) {
     const [we, contest] = d.ko.split('-');
     logEvent({ type: 'kickout', team: S.mode, outcome: kickoutOutcome(S.mode, we === '1', contest), x: S.pending.x, y: S.pending.y });

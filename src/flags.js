@@ -11,12 +11,13 @@ export const FLAG_STATS = Object.freeze([
   { id: 'shots', label: 'Shots' },
   { id: 'kickouts_ours', label: `${CONFIG.TEAM_NAME} kickouts`, tracked: 'kickouts_ours' },
   { id: 'kickouts_theirs', label: 'Their kickouts', tracked: 'kickouts_theirs' },
+  { id: 'turnovers', label: 'Turnovers', tracked: 'turnovers', optIn: true },
   { id: 'cards', label: 'Cards' },
 ]);
 
 // Only stats that were tracked this match can be flagged.
 export function flaggableStats(tracked = {}) {
-  return FLAG_STATS.filter((s) => !s.tracked || tracked[s.tracked] !== false);
+  return FLAG_STATS.filter((s) => !s.tracked || (s.optIn ? !!tracked[s.tracked] : tracked[s.tracked] !== false));
 }
 
 export function isFlagged(unreliable, stat, half) {
@@ -38,6 +39,7 @@ export function eventStats(ev) {
   if (ev.type === 'attack') return isShot(ev) ? ['attacks', 'shots'] : ['attacks'];
   if (ev.type === 'kickout') return [ev.team === 'ours' ? 'kickouts_ours' : 'kickouts_theirs'];
   if (ev.type === 'card') return ['cards'];
+  if (ev.type === 'turnover') return ['turnovers'];
   return [];
 }
 

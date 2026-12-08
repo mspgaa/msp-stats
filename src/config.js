@@ -59,7 +59,7 @@ export const CONFIG = Object.freeze({
     { id: 'kickouts_ours', label: 'MSP kickouts', locked: false, default: true, available: true },
     { id: 'kickouts_theirs', label: 'Opposition kickouts', locked: false, default: true, available: true },
     { id: 'player_on_attacks', label: 'Player on every attack outcome', locked: false, default: true, available: true },
-    { id: 'turnovers', label: 'Turnovers', locked: false, default: false, available: false },
+    { id: 'turnovers', label: 'Turnovers (won and lost)', locked: false, default: false, available: true },
   ]),
 });
 
