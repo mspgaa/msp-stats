@@ -5,7 +5,7 @@ import { CONFIG } from '../config.js';
 import { EVENT_TYPES, createEvent, describe, isShot, kickoutOutcome, kickoutWeWon, missingDetails, outcomeDef } from '../events.js';
 import { appendEvent, activeEvents, attackNumbers, deleteEvent, lastActive, nextSeq, sortEvents, updateEvent } from '../log.js';
 import * as Clock from '../clock.js';
-import { matchSummary, formatScore, shotList, oppScore, lastScore } from '../stats/index.js';
+import { matchSummary, formatScore, shotList, oppScore, lastScore, cardState } from '../stats/index.js';
 import { matchResult, seasonSummary } from '../stats/season.js';
 import { eventsToCsv, matchHeader } from '../csv.js';
 import { loadEvents, loadListRecord, loadMatches, loadSquad, saveEvent, saveList, saveMatch, saveSquad } from '../db.js';
@@ -38,6 +38,7 @@ const S = {
   sheet: null, // what the dialog is showing: { kind, id? }
   squad: [], // the long list, saved on the device
   subMode: null, // making a sub: { onId, blood }
+  binKey: '', // who's in the sin bin / off now, to redraw when it changes
   lastColours: null, // MSP colours used last match
   picks: {}, // setup screen: { playerId: { role: 'start'|'sub'|'out', number } }
 };
@@ -533,7 +534,7 @@ const playerIdFor = (n) => lineupEntry(S.meta?.lineup, n)?.playerId ?? null;
 
 function logEvent(fields) {
   const t = now();
-  if (fields.player != null) fields = { ...fields, playerId: playerIdFor(fields.player) };
+  if (fields.player != null && fields.team !== 'theirs') fields = { ...fields, playerId: playerIdFor(fields.player) };
   const ev = createEvent(fields, {
     id: newId(), matchId: S.meta.id, seq: nextSeq(S.log), half: S.meta.clock.half,
     timeMs: Clock.elapsedMs(S.meta.clock, t), now: t,
@@ -569,6 +570,30 @@ function removeEvent(id) {
 }
 
 const byId = (id) => S.log.find((e) => e.id === id);
+
+// Sin bin and sent off right now, from the log and the clock.
+function cardsNow() {
+  const c = S.meta.clock;
+  return cardState(S.log, c.half, Clock.elapsedMs(c, now()), c.played);
+}
+
+// Strip over the pitch: sin-bin countdowns and red cards, plus 15 v 14 etc.
+function renderSinBin() {
+  const st = cardsNow();
+  const pill = (team, label, extra = '') => `<span class="bin-pill ${extra}">${tdot(team)}${esc(label)}</span>`;
+  const who = (ev) => (ev.team === 'ours' ? (ev.player != null ? playerText(ev.player) : US) : `${them()}${ev.player != null ? ` #${ev.player}` : ''}`);
+  const pills = [];
+  for (const [team, k] of [['us', 'ours'], ['them', 'theirs']]) {
+    for (const b of st[k].binned) pills.push(pill(team, `${who(b.ev)} ${Clock.formatDuration(b.leftMs + 999)}`, 'black'));
+    for (const ev of st[k].off) pills.push(pill(team, `${who(ev)} off`, 'red'));
+  }
+  if (st.ours.men !== 15 || st.theirs.men !== 15) pills.unshift(`<span class="bin-pill men">${st.ours.men} v ${st.theirs.men}</span>`);
+  $('#sinbin').innerHTML = pills.join('');
+  // Redraw the field when someone goes in or comes back out.
+  const key = [...st.ours.binned.map((b) => b.ev.id), ...st.ours.off.map((e) => e.id)].join();
+  if (key !== S.binKey) { S.binKey = key; return true; }
+  return false;
+}
 
 // ---------- live screen ----------
 let pitch;
@@ -632,22 +657,28 @@ function fieldChips(selected) {
   const row = (cells) => `<div class="frow">${cells.join('')}</div>`;
   if (!lineup.length) {
     // No team picked: plain shirt numbers.
-    const num = (n) => `<button class="chip ${selected === n ? 'on' : ''}" data-player="${n}">${n}</button>`;
+    const cs = cardsNow().ours;
+    const mark = (n) => (cs.off.some((e) => e.player === n) ? 'sentoff' : cs.binned.some((b) => b.ev.player === n) ? 'binned' : '');
+    const num = (n) => `<button class="chip ${mark(n)} ${selected === n ? 'on' : ''}" data-player="${n}">${n}</button>`;
     let html = `<div class="formation">${FORMATION_ROWS.map((r) => row(r.map(num))).join('')}</div>`;
     if (S.showSubs) {
       const extra = [];
       for (let n = 16; n <= CONFIG.PLAYER_NUMBERS.max; n++) extra.push(num(n));
       html += `<div class="chips">${extra.join('')}</div>`;
     }
-    return html + `<button class="chip more wide" data-subs>${S.showSubs ? 'Hide 16+' : 'Numbers 16+'}</button>`;
+    return html + `<div class="field-actions"><button class="chip more" data-subs>${S.showSubs ? 'Hide 16+' : 'Numbers 16+'}</button><button class="chip more" data-card-start>Card</button></div>`;
   }
   const { slots, bench } = fieldState(lineup, S.log);
   const sm = S.subMode;
+  const cs = cardsNow().ours;
+  const binned = new Set(cs.binned.map((b) => b.ev.playerId));
+  const off = new Set(cs.off.map((ev) => ev.playerId));
+  const mark = (p) => (off.has(p.playerId) ? 'sentoff' : binned.has(p.playerId) ? 'binned' : '');
   const chip = (p) => (p
-    ? `<button class="chip named ${!sm && selected === p.number ? 'on' : ''} ${sm?.onId ? 'target' : ''}" data-field-player="${p.number}">${nameTag(p)}</button>`
+    ? `<button class="chip named ${mark(p)} ${!sm && selected === p.number ? 'on' : ''} ${sm?.onId ? 'target' : ''}" data-field-player="${p.number}">${nameTag(p)}</button>`
     : '<span class="chip empty"></span>');
   const field = `<div class="formation ${sm?.onId ? 'swapping' : ''}">${FORMATION_ROWS.map((r) => row(r.map((i) => chip(slots[i - 1])))).join('')}</div>`;
-  if (!sm) return field + `<button class="chip more wide" data-sub-start>Make a sub (${bench.length} on the bench)</button>`;
+  if (!sm) return field + `<div class="field-actions"><button class="chip more" data-sub-start>Make a sub (${bench.length} on the bench)</button><button class="chip more" data-card-start>Card</button></div>`;
   const benchChips = bench.map((p) => `<button class="chip named ${sm.onId === p.playerId ? 'on' : ''}" data-sub-on="${p.playerId}">${nameTag(p)}</button>`).join('');
   return field + `<div class="sub-panel">
     <p class="hint strong">${sm.onId ? 'Now tap the player coming OFF (above)' : 'Tap the player coming ON'}</p>
@@ -678,6 +709,24 @@ function kickoutButtons(attr = 'data-ko') {
       <button class="out miss" ${attr}="0-break">${tdot('them')}${esc(them())} won break</button>
     </div>
     <div class="outs one"><button class="out out-play" ${attr}="0-out">✕ Out of play</button></div>`;
+}
+
+function cardColourButtons(selected, attr) {
+  return `<div class="outs three">${Object.entries(EVENT_TYPES.card.outcomes).map(([k, v]) => `<button class="out card-${k} ${selected === k ? 'on' : ''}" ${attr}="${k}">${v.label}</button>`).join('')}</div>`;
+}
+
+// Our players on the pitch now (or plain numbers with no team list).
+function onFieldChips(selected) {
+  const lineup = S.meta?.lineup ?? [];
+  if (!lineup.length) return oppNumberChips(selected, 'data-card-player');
+  const { slots } = fieldState(lineup, S.log);
+  return `<div class="chips named">${slots.filter(Boolean).map((p) => `<button class="chip named ${selected === p.number ? 'on' : ''}" data-card-player="${p.number}">${nameTag(p)}</button>`).join('')}</div>`;
+}
+
+function oppNumberChips(selected, attr) {
+  const chips = [];
+  for (let n = 1; n <= CONFIG.PLAYER_NUMBERS.max; n++) chips.push(`<button class="chip ${selected === n ? 'on' : ''}" ${attr}="${n}">${n}</button>`);
+  return `<div class="chips">${chips.join('')}</div>`;
 }
 
 function kickoutPanel() {
@@ -734,6 +783,8 @@ function render() {
     pending: S.pending.x == null ? null : S.pending,
   });
   renderRecent();
+  S.binKey = '';
+  renderSinBin();
   if (S.sheet && $('#sheet').open) renderSheet();
 }
 
@@ -762,6 +813,8 @@ function renderStatsView() {
       ${row('Shots from frees', (s) => cell(s.shots.fromFree))}
       ${row('Wides', (s) => s.attacks.byOutcome.wide)}
     </table></div>`;
+  const cc = (k) => { const c = cols.at(-1).sum.cards[k]; return [['Y', c.yellow], ['B', c.black], ['R', c.red]].filter(([, n]) => n).map(([l, n]) => `${n}${l}`).join(' ') || 'none'; };
+  if (activeEvents(S.log).some((e) => e.type === 'card')) html += `<p class="muted small">Cards: ${US} ${cc('ours')} · ${esc(them())} ${cc('theirs')}</p>`;
   if (m.tracked.kickouts_ours) {
     html += `<h3>${tdot('us')}${US} kickouts</h3><div class="scroll"><table class="stats-table">${head}
       ${row('Kept', (s) => cell(s.kickoutsOurs.kept))}
@@ -859,6 +912,7 @@ function renderClock() {
     const ms = Clock.msSince(lastScore(S.log, team), c, now());
     $(id).textContent = ms == null ? 'no score yet' : `last score ${Clock.formatDuration(ms)} ago`;
   }
+  if (renderSinBin()) render();
 }
 setInterval(() => S.meta && !$('#live').hidden && renderClock(), 500);
 
@@ -867,6 +921,7 @@ function shortLabel(ev) {
   if (ev.type === 'sub') return `${ev.player} for ${ev.offPlayer}`;
   if (ev.type === 'kickout') return `${ev.team === 'ours' ? US : 'Opp'} KO ${kickoutWeWon(ev) ? '✓' : '✗'}`;
   if (ev.type === 'opp_score') return `Opp ${def.short}${ev.delta > 0 ? '+' : '−'}`;
+  if (ev.type === 'card') return `${ev.team === 'ours' ? '' : 'Opp '}${def.short}${ev.player ? ` #${ev.player}` : ''}`;
   return `${def.short}${ev.player ? ` #${ev.player}` : ''}`;
 }
 
@@ -920,6 +975,9 @@ function renderSheet() {
         <label class="toggle inline"><input type="checkbox" data-set-free ${ev.fromFree ? 'checked' : ''}><span>From a free</span></label>`;
     } else if (ev.type === 'kickout') {
       body = kickoutButtons('data-set-ko');
+    } else if (ev.type === 'card') {
+      body = `${cardColourButtons(ev.outcome, 'data-set-card')}
+        <h3>Player</h3>${ev.team === 'ours' ? playerChips(ev.player, 'data-set-player') : oppNumberChips(ev.player, 'data-set-player')}`;
     }
     const canMove = ev.type === 'attack' || ev.type === 'kickout';
     d.innerHTML = `<h2>${esc(describe(ev, names()))}</h2>
@@ -943,6 +1001,15 @@ function renderSheet() {
       ${c.half === 1 ? `<div class="export-list"><button class="${S.exportFile?.kind === 'half' ? 'on' : ''}" data-pick-file="half"><b>Half-time report</b><small>PDF for the manager</small></button></div>${S.exportFile ? saveBoxHtml() : ''}` : ''}
       <label class="toggle inline"><input type="checkbox" id="flipNext" checked><span>Flip ends for the next half</span></label>
       <div class="row end"><button data-close>Cancel</button>${c.half >= 2 ? '<button class="danger" data-end-match>End match (full time)</button>' : ''}<button class="primary" data-confirm-half>Go to ${esc(Clock.halfLabel(c.half + 1))}</button></div>`;
+  } else if (sh.kind === 'card') {
+    const ready = sh.colour && (sh.team === 'theirs' || sh.player != null);
+    d.innerHTML = `<h2>Card</h2>
+      <div class="seg"><button data-card-team="ours" class="${sh.team === 'ours' ? 'on' : ''}">${tdot('us')}${US}</button><button data-card-team="theirs" class="${sh.team === 'theirs' ? 'on' : ''}">${tdot('them')}${esc(them())}</button></div>
+      ${cardColourButtons(sh.colour, 'data-card-colour')}
+      <h3>${sh.team === 'ours' ? 'Who?' : 'Who? (optional)'}</h3>
+      ${sh.team === 'ours' ? onFieldChips(sh.player) : oppNumberChips(sh.player, 'data-card-player')}
+      <p class="muted small">Black = ${CONFIG.SIN_BIN_MIN} min sin bin. Red = off for the rest of the match. A 2nd yellow: log a red.</p>
+      <div class="row end"><button data-close>Cancel</button><button class="primary" data-card-log ${ready ? '' : 'disabled'}>Log card</button></div>`;
   } else if (sh.kind === 'opp') {
     d.innerHTML = `<h2>${esc(them())} scored</h2>
       <div class="outs opp-big">
@@ -1053,7 +1120,7 @@ async function prepareFile(kind) {
       const slug = matchSlug(ctx.meta);
       const meta = { ...ctx.meta, exportedAt: now() };
       data = zipFiles([
-        { name: `${slug}_events.csv`, text: eventsToCsv(ctx.log, CONFIG, ctx.meta.lineup ?? []) },
+        { name: `${slug}_events.csv`, text: eventsToCsv(ctx.log, CONFIG, ctx.meta.lineup ?? [], ctx.meta.clock?.played) },
         { name: `${slug}_header.json`, text: JSON.stringify(matchHeader(meta), null, 2) },
       ]);
       name = `${slug}_match.zip`; type = 'application/zip';
@@ -1134,7 +1201,7 @@ document.addEventListener('click', (e) => {
   const inSheet = !!b.closest('#sheet');
   const editing = inSheet && S.sheet?.kind === 'edit' ? byId(S.sheet.id) : null;
   // Nothing is logged while the clock is stopped (corrections to their score are fine).
-  const logs = d.attack || d.ko || (d.opp && Number(d.delta) > 0) || (d.fieldPlayer && S.subMode?.onId);
+  const logs = d.attack || d.ko || (d.opp && Number(d.delta) > 0) || (d.fieldPlayer && S.subMode?.onId) || d.cardLog !== undefined;
   if (logs && !Clock.isRunning(S.meta.clock)) { clockReminder(); return; }
 
   if (d.mode) { S.mode = d.mode; S.pending = blankPending(); render(); }
@@ -1142,6 +1209,16 @@ document.addEventListener('click', (e) => {
   else if (d.subStart !== undefined) { S.subMode = { onId: null, blood: false }; render(); }
   else if (d.subOn) { S.subMode = { ...S.subMode, onId: d.subOn }; render(); }
   else if (d.subCancel !== undefined) { S.subMode = null; render(); }
+  else if (d.cardStart !== undefined) openSheet({ kind: 'card', team: 'ours', colour: null, player: null });
+  else if (S.sheet?.kind === 'card' && d.cardTeam) { S.sheet = { ...S.sheet, team: d.cardTeam, player: null }; renderSheet(); }
+  else if (S.sheet?.kind === 'card' && d.cardColour) { S.sheet.colour = d.cardColour; renderSheet(); }
+  else if (S.sheet?.kind === 'card' && d.cardPlayer) { const n = Number(d.cardPlayer); S.sheet.player = S.sheet.player === n ? null : n; renderSheet(); }
+  else if (S.sheet?.kind === 'card' && d.cardLog !== undefined) {
+    const { team, colour, player } = S.sheet;
+    closeSheet();
+    logEvent({ type: 'card', team, outcome: colour, player, playerId: team === 'ours' ? undefined : null });
+  }
+  else if (editing && d.setCard) patchEvent(editing.id, { outcome: d.setCard });
   else if (d.fieldPlayer) {
     const n = Number(d.fieldPlayer);
     if (S.subMode?.onId) {
@@ -1192,7 +1269,7 @@ document.addEventListener('click', (e) => {
   else if (d.close !== undefined) closeSheet();
   else if (d.edit) openSheet({ kind: 'edit', id: d.edit });
   else if (editing && d.setOutcome) patchEvent(editing.id, { outcome: d.setOutcome, fromFree: EVENT_TYPES.attack.outcomes[d.setOutcome].shot && editing.fromFree });
-  else if (editing && d.setPlayer) { const n = Number(d.setPlayer); const player = editing.player === n ? null : n; patchEvent(editing.id, { player, playerId: player == null ? null : playerIdFor(player) }); }
+  else if (editing && d.setPlayer) { const n = Number(d.setPlayer); const player = editing.player === n ? null : n; patchEvent(editing.id, { player, playerId: player == null || editing.team === 'theirs' ? null : playerIdFor(player) }); }
   else if (editing && d.setKo) { const [we, contest] = d.setKo.split('-'); patchEvent(editing.id, { outcome: kickoutOutcome(editing.team, we === '1', contest) }); }
   else if (editing && d.move !== undefined) {
     S.moving = editing.id;

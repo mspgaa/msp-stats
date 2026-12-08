@@ -5,7 +5,8 @@ export const CONFIG = Object.freeze({
   // Bump this whenever the CSV columns or their meaning change,
   // so the laptop script knows how to read older match files.
   // v2: added player_id, player_name, player_off, player_off_id columns
-  DATA_FORMAT_VERSION: 2,
+  // v3: card events; men_us, men_them columns (players on the pitch)
+  DATA_FORMAT_VERSION: 3,
 
   // Our team's name, shown everywhere instead of "us".
   TEAM_NAME: 'MSP',
@@ -19,7 +20,10 @@ export const CONFIG = Object.freeze({
   // Match timing
   HALF_LENGTH_MIN: 35,
   EXTRA_TIME_HALF_MIN: 10,
-  SIN_BIN_MIN: 10, // not used until cards are added
+  SIN_BIN_MIN: 10,
+  // Which cards send a player to the sin bin (red = off for the rest of the match).
+  SIN_BIN_CARDS: Object.freeze(['black']),
+  PLAYERS_ON_PITCH: 15,
 
   // Score values
   SCORE_VALUES: Object.freeze({ point: 1, two_point: 2, goal: 3 }),

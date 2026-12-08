@@ -8,6 +8,7 @@ import { ourScore, oppScore } from './score.js';
 import { attackSummary } from './attacks.js';
 import { shotSummary } from './shots.js';
 import { kickoutSummary } from './kickouts.js';
+import { cardCounts } from './cards.js';
 
 export function matchSummary(log, tracked = {}, half = 'all', cfg = CONFIG) {
   const events = filterByHalf(activeEvents(log), half);
@@ -17,6 +18,7 @@ export function matchSummary(log, tracked = {}, half = 'all', cfg = CONFIG) {
     shots: shotSummary(events),
     kickoutsOurs: tracked.kickouts_ours === false ? null : kickoutSummary(events, 'ours', 'all', cfg),
     kickoutsTheirs: tracked.kickouts_theirs === false ? null : kickoutSummary(events, 'theirs', 'all', cfg),
+    cards: cardCounts(events),
   };
 }
 
@@ -24,3 +26,4 @@ export { ourScore, oppScore, formatScore, lastScore } from './score.js';
 export { attackSummary } from './attacks.js';
 export { shotList, shotSummary } from './shots.js';
 export { kickoutSummary } from './kickouts.js';
+export { cardState, menAt, cardCounts } from './cards.js';

@@ -37,8 +37,18 @@ export function nudge(c, deltaMs, now) {
   return { ...c, bankedMs: target - (isRunning(c) ? now - c.runningSince : 0) };
 }
 
+// Call on a stopped clock. played remembers how long each half really
+// lasted (with added time), so a sin bin can run on across half time.
 export function nextHalf(c) {
-  return { half: Math.min(c.half + 1, HALVES.length), runningSince: null, bankedMs: 0 };
+  return { half: Math.min(c.half + 1, HALVES.length), runningSince: null, bankedMs: 0, played: { ...(c.played ?? {}), [c.half]: c.bankedMs } };
+}
+
+// Match time from throw-in to (half, timeMs): earlier halves as played
+// (or their normal length if unknown) plus the time into this half.
+export function matchMs(half, timeMs, played = {}, cfg = CONFIG) {
+  let total = timeMs;
+  for (let h = 1; h < half; h++) total += played?.[h] ?? halfLengthMs(h, cfg);
+  return total;
 }
 
 export function halfLabel(half) {

@@ -447,3 +447,18 @@ html, body { overscroll-behavior: none; }
 .combo-edit { margin-top: 4px; padding: 10px 12px; border-top: 1px solid var(--line); color: var(--muted); font-size: 14px; cursor: pointer; }
 .list-edit { display: grid; gap: 6px; max-height: 55vh; overflow-y: auto; }
 .le-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 4px 4px 4px 12px; border-radius: 14px; background: var(--fill); }
+
+/* Cards */
+.field-actions { display: grid; grid-template-columns: 1fr auto; gap: 6px; margin-top: 6px; }
+.field-actions .chip { min-height: 40px; padding: 0 14px; background: var(--chip, #e6e5e0); color: #1d1d20; font-weight: 600; }
+.chip.binned { opacity: .45; outline: 2px dashed #1d1d20; outline-offset: -3px; }
+.chip.sentoff { opacity: .3; text-decoration: line-through; }
+.outs.three { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 10px 0; }
+.out.card-yellow { background: #f2c230; color: #1d1d20; }
+.out.card-black { background: #1d1d20; color: #f4f3ef; }
+.out.card-red { background: #c8312b; color: #fff; }
+.out.card-yellow.on, .out.card-black.on, .out.card-red.on { outline: 4px solid #3fa34d; outline-offset: 2px; }
+.sinbin { position: absolute; top: 30px; left: 8px; display: flex; flex-wrap: wrap; gap: 6px; pointer-events: none; z-index: 3; }
+.bin-pill { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 12px; font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; background: #1d1d20; color: #f4f3ef; }
+.bin-pill.red { background: #c8312b; }
+.bin-pill.men { background: #e9a23b; color: #1d1d20; }
