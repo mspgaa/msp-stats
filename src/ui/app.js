@@ -17,6 +17,7 @@ import { createPitch } from './pitch-view.js';
 import { PLACEHOLDER_SQUAD } from '../placeholder-squad.js';
 import { zipFiles } from '../zip.js';
 import { makeReportPdf, reportFileName } from '../report/pdf.js';
+import { registerOffline, applyUpdateIfSafe } from '../update.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -65,6 +66,8 @@ async function boot() {
   // Ask the browser to keep this app's data (Safari can otherwise clear
   // site data that hasn't been used for a while).
   navigator.storage?.persist?.().catch(() => {});
+  // Offline copy. A new version only switches in on the main menu with no match open.
+  registerOffline(() => { if (!$('#home').hidden) showHome(); });
   let matches = [];
   try {
     matches = await loadMatches();
@@ -414,6 +417,8 @@ async function showHome() {
   const all = await savedMatches();
   const live = all.find((m) => m.status === 'live');
   const done = all.filter((m) => m.status !== 'live');
+  // Never switch version while a match is open (spec). Reloads the page.
+  if (applyUpdateIfSafe(!!live)) return;
   $('#resumeBar').hidden = !live;
   if (live) {
     const n = activeEvents(await loadEvents(live.id).catch(() => [])).length;

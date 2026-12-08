@@ -24,6 +24,18 @@ python3 -m http.server 8000
 
 (Double-clicking `index.html` won't work: browsers block the code files when opened that way.)
 
+## Install on the iPad (works offline)
+
+1. Open **https://mspgaa.github.io/msp-stats/** in Safari, with signal.
+2. Share button → **Add to Home Screen**. Always open it from that icon.
+3. It now opens with no signal. Matches are kept on the iPad, and installing protects them from Safari's 7-day clear-out.
+
+**Updates:** a new version downloads in the background. It switches in only on the main menu with no match in progress, never mid-match.
+
+**After changing any app file, run `npm run sw`** (it updates the version in `sw.js`). `npm test` fails if you forget. A new file also has to be added to the list in `sw.js`, and the tests tell you if one is missing.
+
+(Offline only works over https or localhost, not the laptop's Wi-Fi address.)
+
 ## Run the tests
 
 ```bash
