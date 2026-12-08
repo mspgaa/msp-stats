@@ -8,7 +8,7 @@
 // VERSION is a hash of every file below. `npm run sw` recomputes it; the
 // tests fail if you forget, so the iPad can never keep a stale copy.
 
-const VERSION = 'v-c1d0a5fd1f18';
+const VERSION = 'v-1e819477b0e7';
 const CACHE = `msp-stats-${VERSION}`;
 
 // Every file the app needs, relative to this file. Kept in step by a test.
@@ -24,6 +24,7 @@ const FILES = [
   'src/csv.js',
   'src/db.js',
   'src/events.js',
+  'src/flags.js',
   'src/import.js',
   'src/log.js',
   'src/picklist.js',

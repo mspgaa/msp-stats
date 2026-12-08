@@ -18,6 +18,7 @@ import { PLACEHOLDER_SQUAD } from '../placeholder-squad.js';
 import { zipFiles } from '../zip.js';
 import { makeReportPdf, reportFileName } from '../report/pdf.js';
 import { registerOffline, applyUpdateIfSafe } from '../update.js';
+import { flaggableStats, isFlagged, toggleFlag, flagSummary } from '../flags.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -830,6 +831,8 @@ function renderStatsView() {
       ${row('Clean / break / out', (s) => `${s.kickoutsTheirs.clean} / ${s.kickoutsTheirs.break} / ${s.kickoutsTheirs.out}`)}
     </table></div>`;
   }
+  const flagged = flagSummary(m.unreliable, (h) => Clock.halfLabel(h).replace(' half', ''));
+  if (flagged) html += `<p class="warn small">⚠ Not confident: ${esc(flagged)}</p>`;
   $('#statsTables').innerHTML = html;
 
   // Won / total by zone, from our point of view
@@ -965,6 +968,16 @@ function eventLine(ev, nums) {
   return `<button class="ev-row" data-edit="${ev.id}"><span>${esc(parts.join(' · '))}</span>${miss.length ? `<em class="warn">missing ${esc(miss.join(', '))}</em>` : ''}</button>`;
 }
 
+// "Not confident" toggles: one row per stat, one button per half.
+function flagsHtml(halves) {
+  const u = S.meta.unreliable ?? {};
+  const short = (h) => Clock.halfLabel(h).replace(' half', '');
+  return `<details class="flags" ${Object.keys(u).length ? 'open' : ''}><summary>Not confident about a stat?</summary>
+    <p class="muted small">Flagged stats stay in the file, marked so the laptop script leaves them out of trends.</p>
+    <div class="flag-grid">${flaggableStats(S.meta.tracked).map((st) => `<span>${esc(st.label)}</span>${halves.map((h) => `<button class="flag ${isFlagged(u, st.id, h) ? 'on' : ''}" data-flag="${st.id}:${h}">${isFlagged(u, st.id, h) ? '⚠ ' : ''}${short(h)}</button>`).join('')}`).join('')}</div>
+  </details>`;
+}
+
 function renderSheet() {
   const d = $('#sheet');
   const sh = S.sheet;
@@ -1003,6 +1016,7 @@ function renderSheet() {
     d.innerHTML = `<h2>End of ${esc(Clock.halfLabel(c.half))}</h2>
       ${gaps.length ? `<p>${gaps.length} event${gaps.length > 1 ? 's are' : ' is'} missing details. Tap to fill in, or carry on.</p><div class="ev-list">${gaps.map((ev) => eventLine(ev, nums)).join('')}</div>` : '<p>No missing details. ✓</p>'}
       ${c.half === 1 ? `<div class="export-list"><button class="${S.exportFile?.kind === 'half' ? 'on' : ''}" data-pick-file="half"><b>Half-time report</b><small>PDF for the manager</small></button></div>${S.exportFile ? saveBoxHtml() : ''}` : ''}
+      ${flagsHtml([c.half])}
       <label class="toggle inline"><input type="checkbox" id="flipNext" checked><span>Flip ends for the next half</span></label>
       <div class="row end"><button data-close>Cancel</button>${c.half >= 2 ? '<button class="danger" data-end-match>End match (full time)</button>' : ''}<button class="primary" data-confirm-half>Go to ${esc(Clock.halfLabel(c.half + 1))}</button></div>`;
   } else if (sh.kind === 'card') {
@@ -1074,6 +1088,7 @@ function renderSheet() {
         ${pick('zip', 'Full match data', 'Events CSV + match info JSON in one .zip, for the laptop and backup')}
       </div>
       ${saveBoxHtml()}
+      ${flagsHtml(statsHalves())}
       <p class="muted">${S.meta.exportedAt ? `Match data last saved ${new Date(S.meta.exportedAt).toLocaleTimeString()}.` : 'Match data not saved yet.'}</p>
       <div class="row end"><button data-close>Close</button></div>`;
   }
@@ -1124,7 +1139,7 @@ async function prepareFile(kind) {
       const slug = matchSlug(ctx.meta);
       const meta = { ...ctx.meta, exportedAt: now() };
       data = zipFiles([
-        { name: `${slug}_events.csv`, text: eventsToCsv(ctx.log, CONFIG, ctx.meta.lineup ?? [], ctx.meta.clock?.played) },
+        { name: `${slug}_events.csv`, text: eventsToCsv(ctx.log, CONFIG, ctx.meta.lineup ?? [], ctx.meta.clock?.played, ctx.meta.unreliable) },
         { name: `${slug}_header.json`, text: JSON.stringify(matchHeader(meta), null, 2) },
       ]);
       name = `${slug}_match.zip`; type = 'application/zip';
@@ -1213,6 +1228,7 @@ document.addEventListener('click', (e) => {
   else if (d.subStart !== undefined) { S.subMode = { onId: null, blood: false }; render(); }
   else if (d.subOn) { S.subMode = { ...S.subMode, onId: d.subOn }; render(); }
   else if (d.subCancel !== undefined) { S.subMode = null; render(); }
+  else if (d.flag) { const [stat, half] = d.flag.split(':'); S.meta = { ...S.meta, unreliable: toggleFlag(S.meta.unreliable, stat, half) }; saveMeta(); renderSheet(); renderStatsView(); }
   else if (b.id === 'idleNudge') { S.lastActivity = now(); $('#idleNudge').hidden = true; }
   else if (d.cardStart !== undefined) openSheet({ kind: 'card', team: 'ours', colour: null, player: null });
   else if (S.sheet?.kind === 'card' && d.cardTeam) { S.sheet = { ...S.sheet, team: d.cardTeam, player: null }; renderSheet(); }

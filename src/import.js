@@ -122,6 +122,7 @@ export function headerToMeta(h, cfg = CONFIG) {
     competition: h.competition ?? 'League',
     camera: h.camera_position ?? '',
     tracked: h.tracked ?? {},
+    unreliable: h.unreliable ?? {},
     lineup: h.lineup ?? [],
     colours: h.colours ?? { us: [...cfg.TEAM_COLOURS], them: [...cfg.OPP_COLOURS] },
     createdAt: created,

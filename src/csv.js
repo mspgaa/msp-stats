@@ -7,11 +7,12 @@ import { attackNumbers, sortEvents } from './log.js';
 import { kickoutZone } from './pitch.js';
 import { matchMinute } from './clock.js';
 import { menAt } from './stats/cards.js';
+import { eventUnreliable } from './flags.js';
 
 export const CSV_COLUMNS = [
   'data_format_version', 'match_id', 'event_id', 'logger_id', 'seq', 'half', 'match_time_s', 'match_minute',
   'event_type', 'outcome', 'team', 'player', 'player_id', 'player_name', 'player_off', 'player_off_id', 'x', 'y', 'attack_no', 'from_free',
-  'ko_zone_depth', 'ko_zone_width', 'delta', 'deleted', 'edited', 'men_us', 'men_them',
+  'ko_zone_depth', 'ko_zone_width', 'delta', 'deleted', 'edited', 'men_us', 'men_them', 'unreliable',
 ];
 
 function cell(v) {
@@ -26,7 +27,8 @@ const round1 = (v) => (v == null ? null : Math.round(v * 10) / 10);
 // the laptop script should filter them out.
 // lineup (optional) gives player names: [{ playerId, name, number }]
 // played (optional) = clock.played, the real length of each half, for sin-bin timing.
-export function eventsToCsv(log, cfg = CONFIG, lineup = [], played = {}) {
+// unreliable (optional) = the match's "not confident" flags; flagged rows get unreliable=1.
+export function eventsToCsv(log, cfg = CONFIG, lineup = [], played = {}, unreliable = {}) {
   const nums = attackNumbers(log);
   const names = new Map(lineup.map((p) => [p.playerId, p.name]));
   const rows = sortEvents(log).map((ev) => {
@@ -37,7 +39,7 @@ export function eventsToCsv(log, cfg = CONFIG, lineup = [], played = {}) {
       Math.round(ev.timeMs / 1000), matchMinute(ev.timeMs),
       ev.type, ev.outcome, ev.team, ev.player, ev.playerId, names.get(ev.playerId) ?? null, ev.offPlayer, ev.offPlayerId, round1(ev.x), round1(ev.y),
       nums.get(ev.id) ?? null, ev.type === 'attack' ? (ev.fromFree ? 1 : 0) : null,
-      zone?.depth, zone?.width, ev.delta, ev.deleted ? 1 : 0, ev.editedAt ? 1 : 0, men.us, men.them,
+      zone?.depth, zone?.width, ev.delta, ev.deleted ? 1 : 0, ev.editedAt ? 1 : 0, men.us, men.them, eventUnreliable(ev, unreliable) ? 1 : 0,
     ].map(cell).join(',');
   });
   return [CSV_COLUMNS.join(','), ...rows].join('\n') + '\n';
@@ -55,6 +57,7 @@ export function matchHeader(meta, cfg = CONFIG) {
     competition: meta.competition,
     camera_position: meta.camera || null, // VEO: stand_side | far_side | behind_goal | other
     tracked: meta.tracked,
+    unreliable: meta.unreliable ?? {}, // "not confident": { stat: [halves] }
     lineup: meta.lineup ?? [],
     colours: meta.colours ?? null,
     created_at: meta.createdAt ? new Date(meta.createdAt).toISOString() : null,
