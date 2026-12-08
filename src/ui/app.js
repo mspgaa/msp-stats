@@ -57,7 +57,12 @@ function banner(text) {
 }
 
 function show(id) {
-  for (const s of ['home', 'setup', 'live', 'matches', 'season']) $(`#${s}`).hidden = s !== id;
+  for (const s of ['home', 'setup', 'live', 'season']) $(`#${s}`).hidden = s !== id;
+  // Menu pages sit beside the sidebar; setup and live take the whole screen.
+  const menu = id === 'home' || id === 'season';
+  $('#side').hidden = !menu;
+  document.body.classList.toggle('with-side', menu);
+  for (const b of document.querySelectorAll('[data-nav]')) b.classList.toggle('on', b.dataset.nav === id);
 }
 
 // ---------- boot / setup / resume ----------
@@ -417,15 +422,16 @@ async function showHome() {
   $('#resumeBar').hidden = !live;
   if (live) {
     const n = activeEvents(await loadEvents(live.id).catch(() => [])).length;
-    $('#resumeText').textContent = ` v ${live.opposition || 'Opposition'}, ${live.date}. ${n} event${n === 1 ? '' : 's'} logged.`;
+    $('#resumeText').textContent = `v ${live.opposition || 'Opposition'} · ${niceDate(live.date)} · ${n} event${n === 1 ? '' : 's'} logged`;
     $('#resumeYes').onclick = async () => { S.meta = live; S.log = await loadEvents(live.id).catch(() => []); startLive(); };
   }
-  $('#tileMatches').textContent = done.length ? `${done.length} saved on this iPad` : 'None saved yet';
-  $('#tileSquad').textContent = `${S.squad.length} players`;
-  $('#goNew').querySelector('small').textContent = live ? 'Ends the match in progress (it stays saved)' : 'Pick the team and start logging';
-  $('#homeSub').textContent = done.length ? `Last match: v ${done[0].opposition || '?'}, ${done[0].date}` : 'Gaelic football match stats';
+  $('#navMatches').textContent = done.length || '';
+  $('#navSquad').textContent = S.squad.length || '';
+  $('#newHint').hidden = !live;
+  $('#brandSub').textContent = done.length ? `Last match: v ${done[0].opposition || '?'}` : 'Gaelic football';
   const [c1, c2] = S.lastColours ?? CONFIG.TEAM_COLOURS;
   $('#swHome').style.background = `linear-gradient(135deg, ${c1} 50%, ${c2} 50%)`;
+  await renderMatchList(done);
   show('home');
 }
 
@@ -436,18 +442,37 @@ async function startNewFromHome() {
   show('setup');
 }
 
-async function showMatches() {
-  show('matches');
-  $('#matchList').innerHTML = '<p class="muted">Loading…</p>';
-  const done = (await savedMatches()).filter((m) => m.status !== 'live');
-  const rows = await Promise.all(done.map(async (m) => {
-    const r = matchResult(m, await loadEvents(m.id).catch(() => []));
-    return `<button class="match-row" data-past="${esc(m.id)}">
+// The menu opens on Previous matches.
+const showMatches = () => showHome();
+
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+function niceDate(iso) {
+  const d = new Date(`${iso}T12:00:00`);
+  return Number.isNaN(d.getTime()) ? (iso || '') : `${DAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()].slice(0, 3)}`;
+}
+
+async function renderMatchList(done) {
+  const rows = await Promise.all(done.map(async (m) => ({ m, r: matchResult(m, await loadEvents(m.id).catch(() => [])) })));
+  const n = { W: 0, D: 0, L: 0 };
+  for (const { r } of rows) n[r.result] = (n[r.result] ?? 0) + 1;
+  $('#homeSub').textContent = rows.length
+    ? `${rows.length} match${rows.length === 1 ? '' : 'es'} · ${n.W} won, ${n.D} drawn, ${n.L} lost`
+    : 'Finished matches appear here.';
+  // Group by month, newest first (the list is already sorted).
+  const groups = [];
+  for (const row of rows) {
+    const d = new Date(`${row.m.date}T12:00:00`);
+    const key = Number.isNaN(d.getTime()) ? 'No date' : `${MONTHS[d.getMonth()]} ${d.getFullYear()}`;
+    if (groups.at(-1)?.key !== key) groups.push({ key, rows: [] });
+    groups.at(-1).rows.push(row);
+  }
+  $('#matchList').innerHTML = groups.map((g) => `<h3 class="month">${esc(g.key)}</h3><div class="group">${g.rows.map(({ m, r }) => `
+    <button class="match-row" data-past="${esc(m.id)}">
       <span class="res ${r.result}">${r.result}</span>
-      <span class="mr-main"><b>v ${esc(m.opposition || '?')}</b><small>${esc(m.date)} · ${esc(m.competition || '')}${m.venue ? ` · ${esc(m.venue)}` : ''}</small></span>
-      <span class="mr-score">${formatScore(r.us)}<small>${formatScore(r.them)}</small></span></button>`;
-  }));
-  $('#matchList').innerHTML = rows.join('') || '<p class="muted">No matches saved on this iPad yet. Finished matches appear here, or import backups below.</p>';
+      <span class="mr-main"><b>v ${esc(m.opposition || '?')}</b><small>${esc(niceDate(m.date))} · ${esc(m.competition || '')}${m.venue ? ` · ${esc(m.venue)}` : ''}</small></span>
+      <span class="mr-score">${formatScore(r.us)}<small>${formatScore(r.them)}</small></span><span class="chev">›</span></button>`).join('')}</div>`).join('')
+    || '<p class="empty muted">No matches saved on this iPad yet. Import backups below.</p>';
   showSavedCount();
 }
 

@@ -51,45 +51,38 @@
     </form>
   </section>
 
-  <!-- Main menu -->
-  <section id="home" class="screen home" hidden>
-    <div class="home-wrap">
-      <header class="home-head">
-        <span class="swatch big" id="swHome"></span>
-        <div><h1>MSP Stats</h1><p class="muted" id="homeSub"></p></div>
-      </header>
-      <div id="resumeBar" class="resume-bar" hidden>
-        <div><b>Match in progress</b><span id="resumeText"></span></div>
-        <button id="resumeYes" class="primary">Resume</button>
-      </div>
-      <div class="tiles">
-        <button class="tile accent" id="goNew"><b>New match</b><small>Pick the team and start logging</small></button>
-        <button class="tile" id="goMatches"><b>Previous matches</b><small id="tileMatches"></small></button>
-        <button class="tile" id="goSquad"><b>Team list</b><small id="tileSquad"></small></button>
-        <button class="tile" id="goSeason"><b>Season stats</b><small>Totals across all saved matches</small></button>
-      </div>
-    </div>
-  </section>
+  <!-- Main menu: iPad-style sidebar + the page it opens on the right -->
+  <aside id="side" class="side" hidden>
+    <div class="brand"><span class="tdot us big" id="swHome"></span><div><b>MSP Stats</b><small id="brandSub">Gaelic football</small></div></div>
+    <button class="side-new" id="goNew"><svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>New match</button>
+    <small class="side-hint" id="newHint" hidden>Ends the match in progress (it stays saved)</small>
+    <nav class="side-nav">
+      <button id="goMatches" data-nav="home"><svg class="i" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg>Previous matches<span class="c" id="navMatches"></span></button>
+      <button id="goSquad" data-nav="squad"><svg class="i" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 19c.6-3.2 2.8-5 5.5-5s4.9 1.8 5.5 5"/><circle cx="17" cy="9" r="2.4"/><path d="M16 14.2c2.3.1 3.9 1.6 4.5 4.3"/></svg>Team list<span class="c" id="navSquad"></span></button>
+      <button id="goSeason" data-nav="season"><svg class="i" viewBox="0 0 24 24"><path d="M5 20V11M11 20V5M17 20v-6M3 20h18"/></svg>Season stats</button>
+    </nav>
+    <p class="side-foot">Saved on this iPad</p>
+  </aside>
 
-  <!-- Previous matches -->
-  <section id="matches" class="screen list-screen" hidden>
-    <div class="list-wrap">
-      <header class="list-head"><button class="back" data-home>‹ Menu</button><h1>Previous matches</h1></header>
-      <div id="matchList" class="match-list"></div>
-      <div class="saved-row" id="savedRow">
-        <span id="savedCount" class="muted"></span>
-        <label class="btn-like">Import saved matches<input type="file" id="importFiles" accept=".zip,.csv,.json,application/zip" multiple class="vh"></label>
-      </div>
+  <!-- Previous matches (the menu opens here) -->
+  <section id="home" class="screen pane" hidden>
+    <header class="pane-head"><h1>Previous matches</h1><p class="muted" id="homeSub"></p></header>
+    <div id="resumeBar" class="resume-bar" hidden>
+      <div><b>Match in progress</b><span id="resumeText"></span></div>
+      <button id="resumeYes" class="primary">Resume</button>
+    </div>
+    <div id="matchList" class="match-list"></div>
+    <div class="saved-row" id="savedRow">
+      <span id="savedCount" class="muted"></span>
+      <label class="btn-like">Import saved matches<input type="file" id="importFiles" accept=".zip,.csv,.json,application/zip" multiple class="vh"></label>
     </div>
   </section>
 
   <!-- Season stats -->
-  <section id="season" class="screen list-screen" hidden>
-    <div class="list-wrap">
-      <header class="list-head"><button class="back" data-home>‹ Menu</button><h1>Season stats</h1>
-        <select id="seasonComp" aria-label="Competition"><option value="">All competitions</option><option>League</option><option>Championship</option><option>Challenge</option></select></header>
-      <div id="seasonBody"></div>
-    </div>
+  <section id="season" class="screen pane" hidden>
+    <header class="pane-head row-head"><h1>Season stats</h1>
+      <select id="seasonComp" aria-label="Competition"><option value="">All competitions</option><option>League</option><option>Championship</option><option>Challenge</option></select></header>
+    <div id="seasonBody"></div>
   </section>
 
   <!-- Live match screen -->
@@ -153,6 +146,8 @@
 
   <dialog id="sheet" class="sheet"></dialog>
 
+  <!-- Look v3 (sidebar menu, calmer surfaces). After styles.css so it wins. -->
+  <link rel="stylesheet" href="src/ui/look.css">
   <script type="module" src="src/ui/app.js"></script>
 </body>
 </html>

@@ -1,0 +1,162 @@
+/* ================================================================
+   Look v3 (JJ picked the "iPad-style sidebar" mockup, 2026-12-08).
+   Quieter than v2: smaller corners, hairline lists instead of floating
+   cards, one dark button per screen, real numbers instead of filler.
+   Colour still only where it means something:
+   green = score / pitch, red = miss, amber = needs attention.
+   Loaded after styles.css, so these rules win.
+   ================================================================ */
+:root {
+  --bg: #f4f4f2;
+  --side: #fafaf8;
+  --panel: #ffffff;
+  --fill: #ecebe8;
+  --fill-press: #dedcd8;
+  --ink: #141416;
+  --muted: #6b6b70;
+  --line: #e3e2de;
+  --bar: #fafaf8;
+  --bar-ink: #141416;
+  --neutral: #3a3a3e;
+  --accent: #e0a100;
+  --r-s: 10px;   /* chips, inputs */
+  --r-m: 12px;   /* buttons */
+  --r-l: 16px;   /* lists, cards */
+  --r-xl: 20px;  /* sheets */
+  font: 16px/1.35 -apple-system, BlinkMacSystemFont, "SF Pro Text", Inter, "Segoe UI", Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+h1, h2, h3 { letter-spacing: -.015em; }
+svg.i { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+
+/* ---------- Controls ---------- */
+button, input, select, textarea, .btn-like, .filebtn { border-radius: var(--r-m); }
+@supports (corner-shape: squircle) {
+  button, input, select, .chip, .pchip { border-radius: var(--r-m); }
+  .out { border-radius: 14px; }
+  .card, .sheet, .tile { border-radius: var(--r-xl); }
+  .kpi, .match-row, .save-box, .stats-table, .mini-pitch { border-radius: var(--r-l); }
+}
+button { font-weight: 600; }
+button.primary { background: var(--ink); border-color: var(--ink); color: #fff; }
+input, select, textarea { border-radius: var(--r-s); }
+.btn-like, .filebtn { background: var(--fill); border-color: transparent; font-weight: 600; }
+
+/* ---------- Sidebar (main menu) ---------- */
+body.with-side { display: grid; grid-template-columns: 300px minmax(0, 1fr); min-height: 100%; }
+body.with-side > .banner { grid-column: 1 / -1; }
+.side { position: sticky; top: 0; height: 100vh; height: 100dvh; display: flex; flex-direction: column; gap: 6px;
+  background: var(--side); box-shadow: 1px 0 0 var(--line);
+  padding: max(28px, env(safe-area-inset-top)) 16px 20px max(16px, env(safe-area-inset-left)); }
+.brand { display: flex; align-items: center; gap: 10px; padding: 0 10px 18px; }
+.brand b { display: block; font-size: 20px; letter-spacing: -.02em; }
+.brand small { display: block; color: var(--muted); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tdot.big { width: 14px; height: 14px; margin: 0; }
+.side-new { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 52px; border-radius: 14px;
+  background: var(--ink); color: #fff; font-size: 17px; margin-bottom: 4px; }
+.side-new:active { background: #000; }
+.side-hint { color: var(--muted); font-size: 12.5px; padding: 0 6px 4px; text-align: center; }
+.side-nav { display: grid; gap: 2px; margin-top: 10px; }
+.side-nav button { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 0 12px; border-radius: var(--r-m);
+  background: none; font-weight: 550; color: #2a2a2e; text-align: left; }
+.side-nav button:active { background: var(--fill-press); }
+.side-nav button.on { background: var(--fill); color: var(--ink); font-weight: 650; }
+.side-nav .c { margin-left: auto; color: var(--muted); font-weight: 500; font-size: 14px; font-variant-numeric: tabular-nums; }
+.side-foot { margin: auto 0 0; padding: 0 12px; color: var(--muted); font-size: 12.5px; }
+
+/* ---------- Right-hand pages ---------- */
+.pane { padding: max(28px, env(safe-area-inset-top)) max(36px, env(safe-area-inset-right)) 32px 36px; min-width: 0; }
+.pane > * { max-width: 820px; }
+.pane-head { margin-bottom: 20px; }
+.pane-head h1 { margin: 0; font-size: 30px; font-weight: 750; letter-spacing: -.025em; }
+.pane-head p { margin: 4px 0 0; }
+.row-head { display: flex; align-items: center; gap: 12px; }
+.row-head h1 { flex: 1; }
+.row-head select { width: auto; background: var(--panel); box-shadow: inset 0 0 0 1px var(--line); }
+
+.resume-bar { display: flex; align-items: center; gap: 14px; padding: 14px 16px 14px 18px; margin-bottom: 22px;
+  border-radius: 14px; background: #fff6dc; box-shadow: inset 4px 0 0 var(--accent); }
+.resume-bar b { display: block; }
+.resume-bar span { display: block; color: var(--muted); font-size: 14px; }
+.resume-bar button { margin-left: auto; min-height: 44px; padding: 0 20px; }
+
+.match-list { display: block; }
+.month { margin: 4px 0 6px; font-size: 12.5px; font-weight: 650; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+.group { background: var(--panel); border-radius: var(--r-l); overflow: hidden; margin-bottom: 18px; }
+.group .match-row { width: 100%; display: grid; grid-template-columns: 24px minmax(0, 1fr) auto 12px; gap: 14px; align-items: center;
+  min-height: 64px; padding: 10px 16px; border-radius: 0; background: none; box-shadow: none; border-top: 1px solid var(--line); }
+.group .match-row:first-child { border-top: 0; }
+.group .match-row:active { background: var(--fill); transform: none; }
+.mr-main b { font-weight: 650; }
+.mr-main small { display: block; color: var(--muted); font-size: 13.5px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mr-score { display: flex; align-items: baseline; gap: 10px; font-size: 17px; }
+.mr-score small { font-size: 15px; font-weight: 500; color: var(--muted); }
+.chev { color: #b0b0b4; font-size: 20px; font-weight: 400; }
+.res { width: 24px; height: 24px; border-radius: 7px; font-size: 12px; }
+.empty { padding: 28px 0; }
+.saved-row { margin-top: 6px; }
+
+/* Season stats */
+.kpis { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px; margin: 0 0 22px; }
+.kpi { border-radius: 14px; background: var(--panel); box-shadow: none; padding: 14px 16px; }
+#sheet .kpi { background: var(--fill); }
+.kpi b { font-size: 26px; letter-spacing: -.02em; }
+.pane h3, .sheet h3 { font-size: 12.5px; font-weight: 650; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; margin: 18px 0 6px; }
+.stats-table.scorers { border-radius: var(--r-l); }
+
+/* ---------- New match (setup) ---------- */
+.setup { background: var(--bg); }
+.card { border-radius: var(--r-xl); box-shadow: 0 0 0 1px var(--line); padding: 28px 30px; }
+.card h1 { font-size: 30px; font-weight: 750; letter-spacing: -.025em; margin: 0; }
+.card h2 { font-size: 12.5px; font-weight: 650; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; margin: 26px 0 8px; }
+.card .list-head { margin-bottom: 18px; }
+.grid2 label { font-size: 13px; font-weight: 600; color: #3c3c40; }
+button.back { background: var(--fill); font-weight: 600; min-height: 38px; padding: 0 12px; }
+.tp-field { background: #eef3ee; border-radius: var(--r-l); }
+.tp-zone { background: var(--fill); border-radius: var(--r-l); }
+.tp-slot { border-radius: var(--r-s); }
+.pchip { border-radius: var(--r-s); box-shadow: 0 0 0 1px var(--line); }
+.toggle { font-weight: 550; }
+
+/* ---------- Live screen: light top bar, same sizes as before ---------- */
+.topbar { background: var(--bar); color: var(--bar-ink); box-shadow: 0 1px 0 var(--line); }
+.topbar button { background: var(--fill); color: var(--ink); border-color: transparent; }
+.topbar button:active { background: var(--fill-press); }
+.topbar button.primary { background: var(--ink); color: #fff; }
+.clock .half { color: var(--muted); opacity: 1; font-weight: 600; }
+.clock .time.over { color: #b26a00; }
+.score-card, button.score-card { background: var(--panel); color: var(--ink); box-shadow: 0 0 0 1px var(--line); border-color: transparent; border-radius: var(--r-m); }
+.score-card .tname, .score-card small { color: var(--muted); opacity: 1; }
+.score-card .add-score { border-radius: var(--r-s); }
+.view-toggle.on { background: var(--ink) !important; color: #fff !important; border-color: var(--ink) !important; }
+.panel { background: var(--panel); box-shadow: -1px 0 0 var(--line); }
+.tabs { background: var(--fill); padding: 3px; border-radius: var(--r-m); gap: 2px; }
+.tabs button { background: none; border-radius: var(--r-s); }
+.tabs button.on { background: var(--panel); color: var(--ink); border-color: transparent; box-shadow: 0 1px 2px rgba(0,0,0,.12); }
+.chip { background: var(--fill); border-radius: var(--r-s); }
+.chip.on { background: var(--ink); color: #fff; }
+.out { border-radius: var(--r-m); }
+.out.miss { background: #fdf1f0; border: 2px solid var(--miss); }
+.squircle { border-radius: 18px; box-shadow: 0 1px 4px rgba(0,0,0,.18); }
+.dir-label { font-weight: 600; }
+
+/* Stats view */
+.stats-table { border-radius: var(--r-l); }
+.stats-table tr:first-child th { text-transform: uppercase; font-size: 11.5px; letter-spacing: .05em; }
+.mini-pitch, .zone-grid table { border-radius: var(--r-l); }
+.stats-view h3 { text-transform: uppercase; font-size: 12px; letter-spacing: .06em; font-weight: 650; }
+
+/* ---------- Sheets (pop-ups) ---------- */
+.sheet { border-radius: var(--r-xl); padding: 24px; box-shadow: 0 20px 60px rgba(0,0,0,.25); }
+.sheet::backdrop { background: rgba(20,20,22,.4); }
+.sheet h2 { font-size: 22px; font-weight: 750; letter-spacing: -.02em; }
+.export-list button { border-radius: var(--r-m); }
+.ev-row { border-radius: var(--r-s); }
+.combo-list { border-radius: 14px; }
+
+@media (max-width: 760px) {
+  body.with-side { grid-template-columns: 1fr; }
+  .side { position: static; height: auto; }
+  .side-foot { display: none; }
+  .pane { padding: 20px 16px; }
+}
