@@ -14,6 +14,8 @@ import { PRELOADED_LISTS } from '../preloaded-lists.js';
 import { matchesFromFiles, unzipFiles } from '../import.js';
 import { FORMATION_ROWS, fieldState, buildLineup, lineupEntry, lineupProblems, mergeSquad, parseSquadText, shortName, sortSquad, surnameInitial, normalizePicks, placePlayer, squadToCsv } from '../squad.js';
 import { createPitch } from './pitch-view.js';
+import { timelineSvg } from './timeline-view.js';
+import { timelineMarks, timelineHalves } from '../stats/timeline.js';
 import { PLACEHOLDER_SQUAD } from '../placeholder-squad.js';
 import { zipFiles } from '../zip.js';
 import { makeReportPdf, reportFileName } from '../report/pdf.js';
@@ -856,6 +858,9 @@ function renderStatsView() {
   };
   $('#statsZones').innerHTML = `<p class="muted small">Kickouts by zone: ${US} won / total</p><div class="zone-grids">${grid(`${tdot('us')}${US} kickouts`, total.kickoutsOurs)}${grid(`${tdot('them')}${esc(them())} kickouts`, total.kickoutsTheirs)}</div>`;
 
+  const played = m.clock?.played;
+  const tlRows = ['scores', ...(m.tracked.kickouts_ours || m.tracked.kickouts_theirs ? ['kickouts'] : []), ...(m.tracked.turnovers ? ['turnovers'] : [])];
+  $('#statsTimeline').innerHTML = timelineSvg(timelineMarks(S.log, played), timelineHalves(S.log, m.clock.half, played), { rows: tlRows, names: names() });
   if (!statsPitch) statsPitch = createPitch($('#statsPitch'), { onTap: () => {} });
   statsPitch.render({ dir: 'right', mode: 'attack', shots: shotList(S.log), kickouts: [], koTeam: 'ours', koZones: {}, pending: null });
   fitStats();

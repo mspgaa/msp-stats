@@ -472,3 +472,10 @@ html, body { overscroll-behavior: none; }
 .flag-grid > span { grid-column: 1; }
 .flag { min-height: 36px; padding: 0 14px; }
 .flag.on { background: #e9a23b; color: #1d1d20; }
+
+/* Timeline strip */
+.timeline { width: 100%; height: auto; display: block; margin-bottom: 8px; }
+.tl-half { fill: #e6e5e0; }
+.tl-label, .tl-row { font-size: 11px; fill: #6b6a66; font-weight: 600; }
+.tl-good { fill: #2e8b3e; }
+.tl-bad { fill: none; stroke: #c8312b; stroke-width: 1.6; }
