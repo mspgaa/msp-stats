@@ -6,7 +6,11 @@ export const CONFIG = Object.freeze({
   // so the laptop script knows how to read older match files.
   // v2: added player_id, player_name, player_off, player_off_id columns
   // v3: card events; men_us, men_them (players on the pitch); unreliable ("not confident" flag)
-  DATA_FORMAT_VERSION: 3,
+  // v4: app_version column
+  DATA_FORMAT_VERSION: 4,
+
+  // The app's own version, shown on the menu and written into every match file.
+  APP_VERSION: '1.1 alpha',
 
   // Our team's name, shown everywhere instead of "us".
   TEAM_NAME: 'MSP',
@@ -49,6 +53,8 @@ export const CONFIG = Object.freeze({
 
   // Player number buttons
   PLAYER_NUMBERS: Object.freeze({ starters: 15, max: 30 }),
+  // Opposition shirt numbers offered (e.g. for cards).
+  OPP_NUMBERS_MAX: 23,
 
   // Stat modules, matching the pre-match toggles.
   // locked: always on. default: starting value of the toggle.

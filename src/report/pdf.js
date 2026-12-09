@@ -145,7 +145,7 @@ function footer(k, R, line) {
   k.font(7.5); k.ink(INK);
   k.text(line, M, PH - 4.5);
   k.ink(MUTED);
-  k.text(`MSP Stats  ·  ${new Date().toLocaleString('en-IE', { dateStyle: 'medium', timeStyle: 'short' })}`, PW - M, PH - 4.5, { align: 'right' });
+  k.text(`MSP Stats v${CONFIG.APP_VERSION}  ·  ${new Date().toLocaleString('en-IE', { dateStyle: 'medium', timeStyle: 'short' })}`, PW - M, PH - 4.5, { align: 'right' });
 }
 
 // ---------- pitch drawing (vertical, kicker's / our goal at the bottom) ----------

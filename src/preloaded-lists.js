@@ -6,3 +6,10 @@ export const PRELOADED_LISTS = {
   venue: ['Mungret New Pitch', 'Mungret Old Pitch', 'Bog Garden', 'Monaleen', 'Rathkeale', 'Kilmallock', 'Askeaton', 'Bruff',
     'Cappamore', 'Knockaderry', 'Newcastle West', 'Adare', 'Croom'],
 };
+
+// Names added after a device was first set up. Each is added once per device
+// (remembered in the 'seeds' record), so removing one in the app sticks.
+export const LATER_SEEDS = {
+  opposition: [],
+  venue: ['Mick Neville Park'], // JJ, 2026-12-09
+};

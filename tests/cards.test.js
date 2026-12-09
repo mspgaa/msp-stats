@@ -61,7 +61,7 @@ test('menAt + CSV columns: men on the pitch for every event', () => {
   const lines = eventsToCsv(log).trim().split('\n');
   const col = (c) => CSV_COLUMNS.indexOf(c);
   assert.equal(lines[3].split(',')[col('men_them')], '14');
-  assert.equal(lines[3].split(',')[col('data_format_version')], '3');
+  assert.equal(lines[3].split(',')[col('data_format_version')], '4');
 });
 
 test('card needs a team; our card with no player is flagged at half time', () => {

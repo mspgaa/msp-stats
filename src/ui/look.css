@@ -407,3 +407,14 @@ input::placeholder { color: #9a9a9f; font-weight: 400; }
 .pitch-area > .sinbin { top: auto; bottom: 6px; left: 8px; }
 /* End-of-half list never pushes the buttons off the screen. */
 .sheet .ev-list.gaps { max-height: 34vh; overflow-y: auto; }
+/* New team / venue: a real text box at the top of the pick-list (iPad keyboard). */
+.combo-new { display: flex; gap: 6px; padding: 4px 4px 8px; border-bottom: 1px solid var(--line, #e3e2de); margin-bottom: 4px; }
+.combo-new-in { flex: 1; min-height: 44px; font-size: 16px; }
+.combo-add { min-height: 44px; padding: 0 16px; }
+/* Card marks on player buttons: tiny upright card shapes, top-right corner. */
+.chip { position: relative; }
+.cmarks { position: absolute; top: 3px; right: 3px; display: flex; gap: 2px; pointer-events: none; }
+.cm { display: block; width: 8px; height: 12px; border-radius: 1px; box-shadow: 0 0 0 1px rgba(255,255,255,.9); }
+.cm.yellow { background: #f2c200; box-shadow: 0 0 0 1px #8a6d00; }
+.cm.black { background: #141416; }
+.cm.red { background: #d81e12; }

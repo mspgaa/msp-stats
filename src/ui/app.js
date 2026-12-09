@@ -10,7 +10,7 @@ import { matchResult, seasonSummary } from '../stats/season.js';
 import { eventsToCsv, matchHeader } from '../csv.js';
 import { loadEvents, loadListRecord, loadMatches, loadSquad, saveEvent, saveList, saveMatch, saveSquad } from '../db.js';
 import { addToList, isListed, removeFromList, searchList } from '../picklist.js';
-import { PRELOADED_LISTS } from '../preloaded-lists.js';
+import { PRELOADED_LISTS, LATER_SEEDS } from '../preloaded-lists.js';
 import { matchesFromFiles, unzipFiles } from '../import.js';
 import { FORMATION_ROWS, fieldState, buildLineup, lineupEntry, lineupProblems, mergeSquad, parseSquadText, shortName, sortSquad, surnameInitial, normalizePicks, placePlayer, squadToCsv } from '../squad.js';
 import { createPitch } from './pitch-view.js';
@@ -90,16 +90,26 @@ async function boot() {
     S.squad = mergeSquad([], parseSquadText(PLACEHOLDER_SQUAD), newId);
     saveSquad(S.squad).catch(() => {});
   }
+  const seeds = await loadListRecord('seeds').catch(() => ({ items: [] }));
+  const seeded = new Set(seeds.items);
   for (const [id, field] of [['opposition', 'opposition'], ['venue', 'venue']]) {
     const rec = await loadListRecord(id).catch(() => ({ items: [], preloaded: true }));
     let items = rec.items;
+    let changed = !rec.preloaded;
     if (!rec.preloaded) {
       for (const name of PRELOADED_LISTS[id]) items = addToList(items, name);
       for (const m of matches) items = addToList(items, m[field]);
-      saveList(id, items).catch(() => {});
     }
+    for (const name of LATER_SEEDS[id] ?? []) {
+      if (seeded.has(`${id}:${name}`)) continue;
+      items = addToList(items, name);
+      seeded.add(`${id}:${name}`);
+      changed = true;
+    }
+    if (changed) saveList(id, items).catch(() => {});
     S.lists[id] = items;
   }
+  if (seeded.size !== seeds.items.length) saveList('seeds', [...seeded]).catch(() => {});
   const lastWithTeam = matches.filter((m) => m.lineup?.length).sort((a, b) => b.createdAt - a.createdAt)[0];
   for (const p of lastWithTeam?.lineup ?? []) S.picks[p.playerId] = { role: p.role, number: p.number };
   S.lastColours = matches.filter((m) => m.colours).sort((a, b) => b.createdAt - a.createdAt)[0]?.colours.us ?? null;
@@ -111,9 +121,12 @@ async function boot() {
 function showVersion() {
   const foot = $('.side-foot');
   const sw = navigator.serviceWorker;
-  if (!sw?.controller) { foot.textContent = 'Saved on this iPad · not installed for offline yet'; return; }
+  const v = `v${CONFIG.APP_VERSION}`;
+  foot.textContent = `${v} · ${sw?.controller ? 'checking offline copy…' : 'not installed for offline yet'}`;
+  if (!sw?.controller) return;
+  // The short code changes with every update, so it shows the iPad has the latest.
   sw.addEventListener('message', (e) => {
-    if (e.data?.version) foot.textContent = `Saved on this iPad · version ${e.data.version.replace('v-', '').slice(0, 6)}`;
+    if (e.data?.version) foot.textContent = `${v} (${e.data.version.replace('v-', '').slice(0, 6)}) · works offline`;
   });
   sw.controller.postMessage('VERSION');
 }
@@ -259,53 +272,50 @@ function rememberInList(id, name) {
 
 // Tapping the box shows the whole list with no keyboard (readonly). The
 // keyboard only comes up after "+ New …" is tapped (typing mode).
-const COMBO_NEW = { opposition: 'New team…', venue: 'New venue…' };
+// The box itself never brings up the keyboard (it's readonly): tapping it
+// shows the whole list. New names are typed in a real text box at the top of
+// the list. The person taps that box directly, which is the only way iPad
+// Safari reliably opens the keyboard (focusing it from code often doesn't).
+const COMBO_NEW = { opposition: 'Type a new team', venue: 'Type a new venue' };
 function renderCombo(input) {
   const box = input.nextElementSibling;
   const id = input.dataset.list;
-  const typing = !input.readOnly;
-  const q = typing ? input.value.trim() : '';
-  const hits = searchList(S.lists[id], q);
   const cur = input.value.trim().toLowerCase();
-  const top = typing
-    ? (q && !isListed(S.lists[id], q) ? `<div class="combo-opt add" data-add="${esc(q)}">+ Add “${esc(q)}”</div>` : '')
-    : `<div class="combo-opt add" data-new>+ ${COMBO_NEW[id] || 'New…'}</div>`;
-  const opts = hits.map((x) => `<div class="combo-opt${x.toLowerCase() === cur ? ' on' : ''}" data-pick="${esc(x)}">${esc(x)}</div>`).join('')
-    || (typing ? (q ? '' : '<div class="combo-empty muted">Type a name</div>') : '<div class="combo-empty muted">Nothing saved yet</div>');
-  box.innerHTML = top + opts + `<div class="combo-edit" data-edit-list>Edit this list…</div>`;
+  const opts = searchList(S.lists[id], '').map((x) => `<div class="combo-opt${x.toLowerCase() === cur ? ' on' : ''}" data-pick="${esc(x)}">${esc(x)}</div>`).join('')
+    || '<div class="combo-empty muted">Nothing saved yet</div>';
+  box.innerHTML = `<div class="combo-new"><input type="text" class="combo-new-in" autocomplete="off" autocapitalize="words" enterkeyhint="done" placeholder="${COMBO_NEW[id] || 'Type a new name'}" aria-label="${COMBO_NEW[id] || 'New'}"><button type="button" class="combo-add" data-add-typed>Add</button></div>`
+    + opts + '<div class="combo-edit" data-edit-list>Edit this list…</div>';
   box.hidden = false;
 }
-function lockCombo(input) { input.readOnly = true; input.setAttribute('inputmode', 'none'); }
+const inCombo = (input) => input.parentElement.contains(document.activeElement);
+function closeCombo(input) { input.nextElementSibling.hidden = true; if (document.activeElement && inCombo(input)) document.activeElement.blur(); }
+function addTyped(input) {
+  const name = input.nextElementSibling.querySelector('.combo-new-in')?.value.trim().replace(/\s+/g, ' ');
+  if (!name) return;
+  const known = S.lists[input.dataset.list].find((x) => x.toLowerCase() === name.toLowerCase());
+  if (!known) rememberInList(input.dataset.list, name);
+  input.value = known ?? name;
+  closeCombo(input);
+}
 for (const input of document.querySelectorAll('[data-list]')) {
   const box = input.nextElementSibling;
-  lockCombo(input);
+  input.readOnly = true;
+  input.setAttribute('inputmode', 'none');
   input.addEventListener('focus', () => renderCombo(input));
-  input.addEventListener('input', () => renderCombo(input));
-  input.addEventListener('blur', () => setTimeout(() => { if (document.activeElement !== input) { box.hidden = true; lockCombo(input); } }, 120));
-  input.addEventListener('keydown', (e) => {
-    if (e.key !== 'Enter') return;
-    e.preventDefault();
-    rememberInList(input.dataset.list, input.value.trim());
-    box.hidden = true; input.blur();
-  });
-  // pointerdown + preventDefault keeps focus in the box while picking.
-  box.addEventListener('pointerdown', (e) => { e.preventDefault(); });
-  // click (not pointerdown) so iPad Safari allows the keyboard to open.
+  // Close when focus leaves the whole combo (box or its new-name field).
+  input.parentElement.addEventListener('focusout', () => setTimeout(() => { if (!inCombo(input)) box.hidden = true; }, 150));
+  box.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.matches('.combo-new-in')) { e.preventDefault(); addTyped(input); } });
+  // pointerdown + preventDefault keeps focus while picking, except in the
+  // new-name field, which must take the tap to open the keyboard.
+  box.addEventListener('pointerdown', (e) => { if (!e.target.closest('.combo-new-in')) e.preventDefault(); });
   box.addEventListener('click', (e) => {
     const id = input.dataset.list;
-    if (e.target.closest('[data-edit-list]')) { box.hidden = true; input.blur(); openSheet({ kind: 'list', id }); return; }
-    if (e.target.closest('[data-new]')) {
-      input.readOnly = false; input.setAttribute('inputmode', 'text');
-      input.value = ''; input.blur(); input.focus();
-      renderCombo(input);
-      return;
-    }
-    const opt = e.target.closest('[data-pick],[data-add]');
+    if (e.target.closest('[data-edit-list]')) { closeCombo(input); openSheet({ kind: 'list', id }); return; }
+    if (e.target.closest('[data-add-typed]')) { addTyped(input); return; }
+    const opt = e.target.closest('[data-pick]');
     if (!opt) return;
-    if (opt.dataset.add) rememberInList(id, opt.dataset.add);
-    input.value = opt.dataset.pick ?? opt.dataset.add;
-    box.hidden = true;
-    input.blur();
+    input.value = opt.dataset.pick;
+    closeCombo(input);
   });
 }
 
@@ -719,15 +729,24 @@ function playerChips(selected, attr = 'data-player') {
   const { starters, max } = CONFIG.PLAYER_NUMBERS;
   const upTo = S.showSubs ? max : starters;
   const chips = [];
-  for (let n = 1; n <= upTo; n++) chips.push(`<button class="chip ${selected === n ? 'on' : ''}" ${attr}="${n}">${n}</button>`);
+  for (let n = 1; n <= upTo; n++) chips.push(`<button class="chip ${selected === n ? 'on' : ''}" ${attr}="${n}">${n}${cardMarks('ours', n)}</button>`);
   return `<div class="chips">${chips.join('')}<button class="chip more" data-subs>${S.showSubs ? 'Less' : 'Subs'}</button></div>`;
 }
 
 const nameTag = (p) => {
   const nm = surnameInitial(p.name);
   // Long names get a smaller size so they fit beside the number tag.
-  return `<small>${p.number}</small><span class="nm${nm.length > 10 ? ' long' : ''}">${esc(nm)}</span>`;
+  return `<small>${p.number}</small><span class="nm${nm.length > 10 ? ' long' : ''}">${esc(nm)}</span>${cardMarks('ours', p.number, p.playerId)}`;
 };
+
+// Little card shapes (yellow / black / red) on a player's button once carded
+// (JJ, 2026-12-09). Ours match by squad id when known, theirs by shirt number.
+function cardMarks(team, number, playerId = null) {
+  if (!S.meta) return '';
+  const cards = sortEvents(activeEvents(S.log)).filter((ev) => ev.type === 'card' && ev.team === team
+    && (team === 'ours' && playerId ? ev.playerId === playerId : ev.player === number));
+  return cards.length ? `<span class="cmarks" aria-label="${cards.map((c) => c.outcome).join(', ')} card">${cards.map((c) => `<i class="cm ${c.outcome}"></i>`).join('')}</span>` : '';
+}
 
 // The 15 on the pitch, laid out like the team sheet. Subs are swapped in here.
 function fieldChips(selected) {
@@ -737,7 +756,7 @@ function fieldChips(selected) {
     // No team picked: plain shirt numbers.
     const cs = cardsNow().ours;
     const mark = (n) => (cs.off.some((e) => e.player === n) ? 'sentoff' : cs.binned.some((b) => b.ev.player === n) ? 'binned' : '');
-    const num = (n) => `<button class="chip ${mark(n)} ${selected === n ? 'on' : ''}" data-player="${n}">${n}</button>`;
+    const num = (n) => `<button class="chip ${mark(n)} ${selected === n ? 'on' : ''}" data-player="${n}">${n}${cardMarks('ours', n)}</button>`;
     let html = `<div class="formation">${FORMATION_ROWS.map((r) => row(r.map(num))).join('')}</div>`;
     if (S.showSubs) {
       const extra = [];
@@ -798,14 +817,16 @@ function cardColourButtons(selected, attr) {
 // Our players on the pitch now (or plain numbers with no team list).
 function onFieldChips(selected) {
   const lineup = S.meta?.lineup ?? [];
-  if (!lineup.length) return oppNumberChips(selected, 'data-card-player');
+  if (!lineup.length) return oppNumberChips(selected, 'data-card-player', 'ours');
   const { slots } = fieldState(lineup, S.log);
   return `<div class="chips named">${slots.filter(Boolean).map((p) => `<button class="chip named ${selected === p.number ? 'on' : ''}" data-card-player="${p.number}">${nameTag(p)}</button>`).join('')}</div>`;
 }
 
-function oppNumberChips(selected, attr) {
+// Shirt-number buttons. The opposition's go 1 to 23 (JJ, 2026-12-09).
+function oppNumberChips(selected, attr, team = 'theirs') {
   const chips = [];
-  for (let n = 1; n <= CONFIG.PLAYER_NUMBERS.max; n++) chips.push(`<button class="chip ${selected === n ? 'on' : ''}" ${attr}="${n}">${n}</button>`);
+  const max = team === 'theirs' ? CONFIG.OPP_NUMBERS_MAX : CONFIG.PLAYER_NUMBERS.max;
+  for (let n = 1; n <= max; n++) chips.push(`<button class="chip ${selected === n ? 'on' : ''}" ${attr}="${n}">${n}${cardMarks(team, n)}</button>`);
   return `<div class="chips">${chips.join('')}</div>`;
 }
 
@@ -1216,7 +1237,7 @@ function renderSheet() {
   } else if (sh.kind === 'scorer') {
     const ev = byId(sh.id);
     const lineup = S.meta?.lineup ?? [];
-    const chip = (n, p) => `<button class="chip ${p ? 'named' : ''}" data-scorer="${n}">${p ? nameTag(p) : n}</button>`;
+    const chip = (n, p) => `<button class="chip ${p ? 'named' : ''}" data-scorer="${n}">${p ? nameTag(p) : `${n}${cardMarks('ours', n)}`}</button>`;
     const slots = lineup.length ? fieldState(lineup, S.log).slots : null;
     const rows = FORMATION_ROWS.map((r) => `<div class="frow">${r.map((i) => (slots ? (slots[i - 1] ? chip(slots[i - 1].number, slots[i - 1]) : '<span class="chip empty"></span>') : chip(i))).join('')}</div>`).join('');
     const def = outcomeDef(ev.type, ev.outcome);
