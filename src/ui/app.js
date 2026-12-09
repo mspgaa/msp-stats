@@ -784,7 +784,11 @@ function renderStatsView() {
   const cell = (r) => `${frac(r)}<small>${pct(r)}</small>`;
   const row = (label, fn) => `<tr><th>${label}</th>${cols.map((c) => `<td>${fn(c.sum)}</td>`).join('')}</tr>`;
   const head = `<tr><th></th>${cols.map((c) => `<th>${c.label}</th>`).join('')}</tr>`;
+  // Headline numbers first, each with a bar: green = went our way, red = didn't.
+  const tot = cols.at(-1).sum;
+  const kpi = (label, r) => (r ? `<div class="skpi"><small>${label}</small><b>${pct(r)}</b><span class="sbar"><i style="width:${r.d ? (r.n / r.d) * 100 : 0}%"></i></span><em>${frac(r)}</em></div>` : '');
   let html = `<div class="stats-score"><span>${US} <b>${formatScore(cols.at(-1).sum.score.us)}</b></span><span>${esc(them())} <b>${formatScore(cols.at(-1).sum.score.them)}</b></span></div>
+    <div class="skpis${tot.attacks.attacks || tot.kickoutsOurs?.kept?.d || tot.kickoutsTheirs?.weWon?.d ? '' : ' none'}">${kpi('Attacks scored', tot.attacks.conversion)}${kpi('Shots scored', tot.shots.all)}${m.tracked.kickouts_ours ? kpi('Our KOs kept', tot.kickoutsOurs.kept) : ''}${m.tracked.kickouts_theirs ? kpi('Their KOs won', tot.kickoutsTheirs.weWon) : ''}</div>
     <h3>${tdot('us')}${US} attacks</h3><div class="scroll"><table class="stats-table">${head}
       ${row('Attacks', (s) => s.attacks.attacks)}
       ${row('Scores / attacks', (s) => cell(s.attacks.conversion))}
@@ -814,7 +818,7 @@ function renderStatsView() {
     const depths = ['long', 'mid', 'short'];
     const widths = ['left', 'centre', 'right'];
     return `<div class="zone-grid"><h3>${title}</h3><table><tr><th></th>${widths.map((w) => `<th>${w}</th>`).join('')}</tr>
-      ${depths.map((d) => `<tr><th>${d}</th>${widths.map((w) => { const z = k.zones[`${d}-${w}`]; return `<td>${z.total ? `${z.weWon}/${z.total}` : '–'}</td>`; }).join('')}</tr>`).join('')}</table></div>`;
+      ${depths.map((d) => `<tr><th>${d}</th>${widths.map((w) => { const z = k.zones[`${d}-${w}`]; return `<td${z.total ? ` style="--won:${Math.round((z.weWon / z.total) * 100)}%" class="zt"` : ''}>${z.total ? `${z.weWon}/${z.total}` : '–'}</td>`; }).join('')}</tr>`).join('')}</table></div>`;
   };
   $('#statsZones').innerHTML = `<p class="muted small">Kickouts by zone: ${US} won / total</p><div class="zone-grids">${grid(`${tdot('us')}${US} kickouts`, total.kickoutsOurs)}${grid(`${tdot('them')}${esc(them())} kickouts`, total.kickoutsTheirs)}</div>`;
 

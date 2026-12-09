@@ -305,3 +305,24 @@ button:active { transform: none; }
 .shot-score { fill: #0b6b30; stroke: #03301a; stroke-width: .4; }
 .shot-ring { stroke: #03301a; stroke-width: .6; }
 .shot-miss { stroke: #d81e12; stroke-width: .8; fill: none; }
+
+/* Club crest on the menu (JJ, 2026-12-09). */
+.brand .crest { width: 52px; height: 52px; flex: none; border-radius: 50% !important; }
+
+/* Stats page: headline numbers with won/lost bars (JJ, 2026-12-09).
+   Colour only means something: green = went our way, red = didn't. */
+.stats-score { padding-bottom: 8px; border-bottom: 2px solid var(--rule, #141416); }
+.stats-score b { font-size: 30px; }
+.skpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 0; margin: 10px 0 4px; border: 1px solid var(--line); }
+.skpis.none { display: none; }
+.skpi { display: grid; gap: 2px; padding: 10px 12px; border-right: 1px solid var(--line); }
+.skpi:last-child { border-right: 0; }
+.skpi small { font-size: 12px; font-weight: 650; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.skpi b { font-family: var(--num); font-size: 28px; font-weight: 800; letter-spacing: -.02em; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.skpi em { font-style: normal; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.sbar { display: block; height: 6px; background: var(--miss); margin: 4px 0 2px; }
+.sbar i { display: block; height: 100%; background: var(--score); }
+/* Percentages in the tables read first: the % is the big number. */
+.stats-table td small { font-size: 13px; color: var(--ink); font-weight: 700; }
+/* Kickout zones: cell tinted from red (we lost them all) to green (won all). */
+.zone-grid td.zt { background: color-mix(in srgb, color-mix(in srgb, #0f7a3a var(--won), #c4261d) 24%, #fff); }
