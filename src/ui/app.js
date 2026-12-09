@@ -8,7 +8,7 @@ import * as Clock from '../clock.js';
 import { matchSummary, formatScore, shotList, oppScore, lastScore, cardState } from '../stats/index.js';
 import { matchResult, seasonSummary } from '../stats/season.js';
 import { eventsToCsv, matchHeader } from '../csv.js';
-import { loadEvents, loadListRecord, loadMatches, loadSquad, saveEvent, saveList, saveMatch, saveSquad } from '../db.js';
+import { deleteMatch, loadEvents, loadListRecord, loadMatches, loadSquad, saveEvent, saveList, saveMatch, saveSquad } from '../db.js';
 import { addToList, isListed, removeFromList, searchList } from '../picklist.js';
 import { PRELOADED_LISTS, LATER_SEEDS } from '../preloaded-lists.js';
 import { matchesFromFiles, unzipFiles } from '../import.js';
@@ -26,6 +26,8 @@ const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const now = () => Date.now();
 const newId = () => `${now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+// Today as YYYY-MM-DD in the iPad's own time zone (toISOString is UTC).
+const localDate = (d = new Date()) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 const blankPending = () => ({ x: null, y: null, player: null, fromFree: false });
 
 const S = {
@@ -131,6 +133,12 @@ function showVersion() {
   sw.controller.postMessage('VERSION');
 }
 
+// The current half has started (clock run or something logged in it).
+function halfUnderway() {
+  const c = S.meta?.clock;
+  return !!c && (c.runningSince != null || c.bankedMs > 0 || activeEvents(S.log).some((e) => e.half === c.half));
+}
+
 // Before throw-in (clock never started, nothing logged) the match details
 // can still be changed. After that they're locked.
 function notStarted() {
@@ -149,7 +157,7 @@ function showSetup(editing = null) {
   $('#fVenue').value = editing?.venue ?? '';
   $('#fCam').value = editing?.camera ?? '';
   if (editing) $('#fComp').value = editing.competition;
-  $('#fDate').value = editing?.date ?? new Date().toISOString().slice(0, 10);
+  $('#fDate').value = editing?.date ?? localDate();
   if (editing) {
     S.picks = {};
     for (const p of editing.lineup ?? []) S.picks[p.playerId] = { role: p.role, number: p.number };
@@ -524,7 +532,7 @@ async function renderMatchList(done) {
   $('#matchList').innerHTML = groups.map((g) => `<h3 class="month">${esc(g.key)}</h3><div class="group">${g.rows.map(({ m, r }) => `
     <button class="match-row" data-past="${esc(m.id)}">
       <span class="res ${r.result}">${r.result}</span>
-      <span class="mr-main"><b>v ${esc(m.opposition || '?')}</b><small>${esc(niceDate(m.date))} · ${esc(m.competition || '')}${m.venue ? ` · ${esc(m.venue)}` : ''}</small></span>
+      <span class="mr-main"><b>v ${esc(m.opposition || '?')}${m.status === 'closed' ? ' <em class="tag">not finished</em>' : ''}</b><small>${esc(niceDate(m.date))} · ${esc(m.competition || '')}${m.venue ? ` · ${esc(m.venue)}` : ''}</small></span>
       <span class="mr-score">${formatScore(r.us)}<small>${formatScore(r.them)}</small></span><span class="chev">›</span></button>`).join('')}</div>`).join('')
     || '<p class="empty muted">No matches saved on this iPad yet. Import backups below.</p>';
   showSavedCount();
@@ -551,7 +559,8 @@ function pastSheetHtml() {
     <h3>Save a file</h3>
     <div class="export-list">${pick('half', 'Half-time report', 'PDF, 1st half')}${pick('full', 'Full-time report', 'PDF, whole match')}${pick('zip', 'Full match data', '.zip for the laptop and backup')}</div>
     ${saveBoxHtml()}
-    <div class="row end"><button data-close>Close</button></div>`;
+    <div class="row end"><button class="danger" data-delete-match>${S.past.armed ? 'Delete for good? Tap again' : 'Delete match'}</button><button data-close>Close</button></div>
+    ${S.past.armed ? `<p class="warn small">Removes this match and all its events from the iPad. ${meta.exportedAt ? 'Your saved .zip copy is not touched.' : 'It was never saved to a file, so it cannot be brought back.'}</p>` : ''}`;
 }
 
 async function showSeason() {
@@ -594,6 +603,11 @@ function handleHomeClick(b) {
   else if (S.sheet?.kind === 'past' && d.pickFile) prepareFile(d.pickFile);
   else if (S.sheet?.kind === 'past' && d.saveFile !== undefined) saveFile();
   else if (S.sheet?.kind === 'past' && d.close !== undefined) { closeSheet(); showMatches(); }
+  else if (S.sheet?.kind === 'past' && d.deleteMatch !== undefined) {
+    if (!S.past.armed) { S.past.armed = true; renderSheet(); return true; }
+    const id = S.past.meta.id;
+    deleteMatch(id).then(() => { closeSheet(); showMatches(); }).catch((err) => banner(`Could not delete: ${err.message}`));
+  }
   else return false;
   return true;
 }
@@ -615,6 +629,7 @@ function logEvent(fields) {
   });
   S.log = appendEvent(S.log, ev);
   S.lastActivity = t;
+  S.undone = null;
   persist(saveEvent(ev));
   S.recent = [...S.recent, { id: ev.id, at: t }].slice(-CONFIG.RECENT_MAX);
   setTimeout(renderRecent, CONFIG.UNDO_WINDOW_MS + 50);
@@ -1070,6 +1085,10 @@ function lastLabel(ev) {
   }
   if (ev.type === 'kickout') return { min, text: `${ev.team === 'ours' ? US : them()} kickout · ${kickoutWeWon(ev) ? `${US} won` : `${them()} won`}`, cls: kickoutWeWon(ev) ? 'score' : 'miss' };
   if (ev.type === 'opp_score') return { min, text: `${them()} ${def.label}${ev.delta > 0 ? '' : ' removed'}`, cls: 'neutral' };
+  const nm = (n) => { const p = lineupEntry(S.meta?.lineup, n); return p ? surnameInitial(p.name) : `#${n}`; };
+  if (ev.type === 'sub') return { min, text: `${nm(ev.player)} on for ${nm(ev.offPlayer)}${ev.outcome === 'blood' ? ' (blood)' : ''}`, cls: 'neutral' };
+  if (ev.type === 'card') return { min, text: `${def.label}: ${ev.team === 'ours' ? (ev.player != null ? nm(ev.player) : US) : `${them()}${ev.player != null ? ` #${ev.player}` : ''}`}`, cls: 'neutral' };
+  if (ev.type === 'turnover') return { min, text: `${ev.player != null ? nm(ev.player) : US} · ${def.label}`, cls: ev.outcome === 'won' ? 'score' : 'miss' };
   return { min, text: shortLabel(ev), cls: 'neutral' };
 }
 
@@ -1083,7 +1102,13 @@ function renderStrip() {
   const last = lastActive(S.log);
   const fresh = last && S.recent.find((r) => r.id === last.id);
   let box = '<div class="last empty"><span class="bar"></span><span class="tx"><b>Nothing logged yet</b><small>The last event shows here</small></span></div>';
-  if (last) {
+  const undone = S.undone && t - S.undone.at < CONFIG.REDO_WINDOW_MS ? byId(S.undone.id) : null;
+  if (undone?.deleted) {
+    // Just undone: say what went, with a way to put it back.
+    const l = lastLabel(undone);
+    box = `<div class="last undone"><span class="bar"></span><span class="tx"><b>Undone: ${esc(l.min)} ${esc(l.text)}</b><small>Tap Redo to put it back</small></span>
+      <button class="un" id="stripRedo">Redo</button></div>`;
+  } else if (last) {
     const l = lastLabel(last);
     const run = fresh ? `<span class="run" style="--dur:${CONFIG.UNDO_WINDOW_MS}ms;--delay:${fresh.at - t}ms"></span>` : '';
     box = `<div class="last ${l.cls}"><button class="tap" data-recent="${last.id}"><span class="bar"></span><span class="tx"><b>${esc(l.min)} ${esc(l.text)}</b><small>Tap to fix</small></span></button>
@@ -1401,6 +1426,8 @@ async function fallbackDownload(f) {
 }
 
 // ---------- one click handler for the whole app ----------
+let lastLogTap = { key: '', at: 0 };
+let flipArmed = 0;
 document.addEventListener('click', (e) => {
   const b = e.target.closest('button');
   if (!b) return;
@@ -1413,6 +1440,12 @@ document.addEventListener('click', (e) => {
   // Nothing is logged while the clock is stopped (corrections to their score are fine).
   const logs = d.attack || d.to || d.ko || (d.opp && Number(d.delta) > 0) || (d.fieldPlayer && S.subMode?.onId) || d.cardLog !== undefined;
   if (logs && !Clock.isRunning(S.meta.clock)) { clockReminder(); return; }
+  // A double tap on a logging button must not log twice (found in testing).
+  if (logs) {
+    const key = `${b.id}|${JSON.stringify(d)}`;
+    if (key === lastLogTap.key && now() - lastLogTap.at < CONFIG.DOUBLE_TAP_MS) return;
+    lastLogTap = { key, at: now() };
+  }
 
   if (d.mode) { S.mode = d.mode; S.pending = blankPending(); render(); }
   else if (d.subs !== undefined) { S.showSubs = !S.showSubs; render(); if (S.sheet) renderSheet(); }
@@ -1470,16 +1503,40 @@ document.addEventListener('click', (e) => {
     if (delta < 0 && (d.opp === 'goal' ? s.goals : s.points) < 1) return;
     if (inSheet) closeSheet();
     logEvent({ type: 'opp_score', outcome: d.opp, delta });
-  } else if (b.id === 'undo' || b.id === 'stripUndo') { const last = lastActive(S.log); if (last) removeEvent(last.id); }
+  } else if (b.id === 'undo' || b.id === 'stripUndo') {
+    const last = lastActive(S.log);
+    if (last) { S.undone = { id: last.id, at: now() }; removeEvent(last.id); setTimeout(renderStrip, CONFIG.REDO_WINDOW_MS + 50); }
+  } else if (b.id === 'stripRedo') {
+    const id = S.undone?.id;
+    S.undone = null;
+    if (id && byId(id)?.deleted) patchEvent(id, { deleted: false });
+  }
   else if (b.id === 'clockToggle') {
     const c = S.meta.clock;
     S.meta = { ...S.meta, clock: Clock.isRunning(c) ? Clock.stop(c, now()) : Clock.start(c, now()) };
     S.lastActivity = now();
+    // Restarting a half whose time is up: usually the next half should have been started.
+    if (Clock.isRunning(S.meta.clock) && Clock.elapsedMs(c, now()) >= Clock.halfLengthMs(c.half) && c.half < Clock.HALVES.length) {
+      banner(`${Clock.halfLabel(c.half)} time is up. New half? Pause and tap Next half first.`);
+      setTimeout(() => banner(''), 6000);
+    }
     saveMeta(); renderClock();
   } else if (d.nudge) { S.meta = { ...S.meta, clock: Clock.nudge(S.meta.clock, Number(d.nudge), now()) }; saveMeta(); renderClock(); }
   else if (b.id === 'nextHalf') openSheet({ kind: 'half' });
   else if (b.id === 'viewToggle') setView($('#statsView').hidden ? 'stats' : 'log');
-  else if (b.id === 'flip') { S.meta = { ...S.meta, dir: S.meta.dir === 'right' ? 'left' : 'right' }; saveMeta(); render(); }
+  else if (b.id === 'flip') {
+    // Mid-half a flip sends every later shot to the wrong end, so it takes two taps.
+    if (halfUnderway() && now() - flipArmed > 4000) {
+      flipArmed = now();
+      b.textContent = 'Flip? Tap again';
+      b.classList.add('armed');
+      setTimeout(() => { b.textContent = 'Flip ends'; b.classList.remove('armed'); }, 4000);
+      return;
+    }
+    flipArmed = 0;
+    b.textContent = 'Flip ends'; b.classList.remove('armed');
+    S.meta = { ...S.meta, dir: S.meta.dir === 'right' ? 'left' : 'right' }; saveMeta(); render();
+  }
   else if (b.id === 'openEvents') openSheet({ kind: 'events' });
   else if (b.id === 'openExport') openSheet({ kind: 'export' });
   else if (b.id === 'editMatch' && notStarted()) showSetup(S.meta);

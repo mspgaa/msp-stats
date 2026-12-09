@@ -8,5 +8,6 @@ the scripts. Not part of `npm test` (they need Playwright and a running app).
     node tests/e2e/full-match.mjs   # 2 halves + extra time, subs, cards, undo, edit, reload
     node tests/e2e/no-team-list.mjs # numbers only, kickouts and turnovers off
     node tests/e2e/offline.mjs      # works with no signal once installed
+    node tests/e2e/edge-cases.mjs   # double tap, undo/redo, flip guard, labels, delete match
 
 Each prints `ok` / `FAIL` lines and ends with `ALL OK`. Files go to /tmp.

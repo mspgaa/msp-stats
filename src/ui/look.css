@@ -418,3 +418,10 @@ input::placeholder { color: #9a9a9f; font-weight: 400; }
 .cm.yellow { background: #f2c200; box-shadow: 0 0 0 1px #8a6d00; }
 .cm.black { background: #141416; }
 .cm.red { background: #d81e12; }
+/* Just undone: grey card with a Redo button. */
+.strip .last.undone { grid-template-columns: 6px minmax(0, 1fr) auto; background: #f4f3ef; }
+.strip .last.undone .bar { background: var(--muted, #66666b); }
+.strip .last.undone .tx b { color: var(--muted, #66666b); text-decoration: line-through; text-decoration-thickness: 1px; }
+/* Flip ends armed (needs a second tap mid-half). */
+#flip.armed { background: #e9a23b; color: #141416; }
+.match-row .tag { font-style: normal; font-weight: 600; font-size: 12px; color: #8a5a00; background: #fbecc8; padding: 1px 6px; margin-left: 6px; vertical-align: 2px; }

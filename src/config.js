@@ -46,6 +46,10 @@ export const CONFIG = Object.freeze({
 
   // Recent-event squircles: how long the undo/edit window lasts.
   UNDO_WINDOW_MS: 5000,
+  // After Undo, how long the Redo button stays.
+  REDO_WINDOW_MS: 8000,
+  // Two taps on the same logging button within this time log once.
+  DOUBLE_TAP_MS: 700,
 
   // "Still logging?" nudge when the clock runs and nothing is logged for this long.
   IDLE_PROMPT_MIN: 5,
