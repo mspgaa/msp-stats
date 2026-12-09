@@ -1065,12 +1065,24 @@ function setView(view) {
   }, { passive: true });
 }
 
+// What the clock would show after a nudge (played time never goes below 0).
+function clockAfter(ms) {
+  const c = S.meta.clock;
+  return `makes it ${Clock.formatCountdown(Math.max(0, Clock.elapsedMs(c, now()) + ms), c.half)}`;
+}
+
 function renderClock() {
   const c = S.meta.clock;
   $('#halfLabel').textContent = Clock.halfLabel(c.half);
   const left = Clock.halfLengthMs(c.half) - Clock.elapsedMs(c, now());
   $('#clockTime').textContent = Clock.formatCountdown(Clock.elapsedMs(c, now()), c.half);
   $('#clockTime').classList.toggle('over', left < 0);
+  const sheetClock = $('#sheetClock');
+  if (sheetClock) {
+    sheetClock.textContent = $('#clockTime').textContent;
+    sheetClock.classList.toggle('over', left < 0);
+    for (const el of document.querySelectorAll('[data-preview]')) el.textContent = clockAfter(Number(el.dataset.preview));
+  }
   $('#clockToggle').textContent = Clock.isRunning(c) ? 'Pause' : 'Start';
   $('#clockToggle').classList.toggle('primary', !Clock.isRunning(c));
   if (Clock.isRunning(c)) $('#clockToggle').classList.remove('nudge');
@@ -1256,7 +1268,7 @@ function renderSheetBody() {
     const ran = Clock.elapsedMs(c, now());
     const long = ran > Clock.halfLengthMs(c.half) + 8 * 60000;
     d.innerHTML = `<h2>End of ${esc(Clock.halfLabel(c.half))}</h2>
-      ${long ? `<p class="warn">The clock says this half ran ${Clock.formatDuration(ran)}. If it was left running after the whistle, Cancel and use −1 to set it to the real time first.</p>` : ''}
+      ${long ? `<p class="warn">The clock says this half ran ${Clock.formatDuration(ran)}. If it was left running after the whistle, Cancel, then tap the clock time to set it right first.</p>` : ''}
       ${gaps.length ? `<p>${gaps.length} event${gaps.length > 1 ? 's are' : ' is'} missing details. Tap to fill in, or carry on.</p><div class="ev-list gaps">${gaps.map((ev) => eventLine(ev, nums)).join('')}</div>` : '<p>No missing details. ✓</p>'}
       ${c.half === 1 ? `<div class="export-list"><button class="${S.exportFile?.kind === 'half' ? 'on' : ''}" data-pick-file="half"><b>Half-time report</b><small>PDF for the manager</small></button></div>${S.exportFile ? saveBoxHtml() : ''}` : ''}
       ${flagsHtml([c.half])}
@@ -1322,6 +1334,18 @@ function renderSheetBody() {
       <div class="row end"><button class="primary" data-close>Done</button></div>`;
   } else if (sh.kind === 'past') {
     d.innerHTML = pastSheetHtml();
+  } else if (sh.kind === 'clock') {
+    const c = S.meta.clock;
+    // Labels follow the countdown on screen; each button shows what the clock will read.
+    const adj = (ms, label) => `<button data-nudge="${ms}"><b>${label}</b><small data-preview="${ms}">${clockAfter(ms)}</small></button>`;
+    d.innerHTML = `<h2>Adjust the clock</h2>
+      <p class="muted">Match it to the referee. ${Clock.isRunning(c) ? 'The clock keeps running while you adjust.' : 'The clock is stopped.'}</p>
+      <div class="clock-adjust">
+        ${adj(60000, '−1 min')}${adj(10000, '−10 s')}
+        <div class="now"><small>${esc(Clock.halfLabel(c.half))}</small><b id="sheetClock">${Clock.formatCountdown(Clock.elapsedMs(c, now()), c.half)}</b></div>
+        ${adj(-10000, '+10 s')}${adj(-60000, '+1 min')}
+      </div>
+      <div class="row end"><button class="primary" data-close>Done</button></div>`;
   } else if (sh.kind === 'export') {
     const pick = (kind, title, sub) => `<button class="${S.exportFile?.kind === kind ? 'on' : ''}" data-pick-file="${kind}"><b>${title}</b><small>${sub}</small></button>`;
     d.innerHTML = `<h2>Export</h2>
@@ -1563,6 +1587,7 @@ document.addEventListener('click', (e) => {
     saveMeta(); renderClock();
   } else if (d.nudge) { S.meta = { ...S.meta, clock: Clock.nudge(S.meta.clock, Number(d.nudge), now()) }; saveMeta(); renderClock(); }
   else if (b.id === 'nextHalf') openSheet({ kind: 'half' });
+  else if (b.id === 'clockAdjust') openSheet({ kind: 'clock' });
   else if (b.id === 'viewToggle') setView($('#statsView').hidden ? 'stats' : 'log');
   else if (b.id === 'flip') {
     // Mid-half a flip sends every later shot to the wrong end, so it takes two taps.

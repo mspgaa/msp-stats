@@ -427,3 +427,21 @@ input::placeholder { color: #9a9a9f; font-weight: 400; }
 .match-row .tag { font-style: normal; font-weight: 600; font-size: 12px; color: #8a5a00; background: #fbecc8; padding: 1px 6px; margin-left: 6px; vertical-align: 2px; }
 .row .push-left { margin-right: auto; }
 .banner { pointer-events: none; } /* text only: taps go through to the buttons underneath */
+
+/* Clock: tap the time to adjust it (−1/+1 live in a sheet, not the top bar). */
+.topbar .time-btn { background: none; border: 0; padding: 0 4px; min-height: 0; display: inline-flex; align-items: baseline; gap: 6px; color: inherit; border-radius: 0; }
+.topbar .time-btn:active { background: var(--fill); }
+.time-btn small { font-size: 11px; font-weight: 600; color: var(--muted); border-bottom: 1px dashed currentColor; line-height: 1.1; }
+.clock-adjust { display: grid; grid-template-columns: 1fr 1fr 1.4fr 1fr 1fr; gap: 8px; align-items: stretch; margin: 14px 0 10px; }
+.clock-adjust button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 64px; background: var(--fill); border: 0; }
+.clock-adjust button b { font-size: 17px; }
+.clock-adjust button small { font-size: 11.5px; color: var(--muted); font-weight: 500; }
+.clock-adjust .now { display: flex; flex-direction: column; align-items: center; justify-content: center; border: 2px solid var(--rule); }
+.clock-adjust .now small { font-size: 12px; color: var(--muted); font-weight: 600; }
+.clock-adjust .now b { font-family: var(--num); font-size: 34px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.clock-adjust .now b.over { color: #b26a00; }
+/* Flip ends sits beside "MSP attack →". */
+.pitch-area > .dir-row { grid-row: 1; grid-column: 1; display: flex; align-items: center; gap: 10px; min-width: 0; padding: 0 0 6px; }
+.dir-row .dir-label { padding: 0 4px; text-align: left; }
+.dir-row #flip { background: var(--fill); border: 0; min-height: 34px; padding: 0 12px; font-size: 13px; font-weight: 600; white-space: nowrap; }
+.dir-row #flip.armed { background: #e9a23b; color: #141416; }

@@ -6,6 +6,17 @@ await setupMatch(page);
 check('flip before throw-in: one tap', (await click(page, '#flip'), await page.locator('#dirLabel').textContent()), '← MSP attack');
 await click(page, '#flip');
 await click(page, '#clockToggle'); await page.clock.fastForward(MIN);
+// Clock adjust: tap the time, buttons follow the countdown on screen.
+await click(page, '#clockAdjust');
+check('clock sheet shows time', await page.locator('#sheetClock').textContent(), '34:00');
+check('-1 min preview', await page.locator('[data-preview="60000"]').textContent(), 'makes it 33:00');
+await click(page, '#sheet [data-nudge="60000"]');
+check('after -1 min', await page.locator('#clockTime').textContent(), '33:00');
+await click(page, '#sheet [data-nudge="-60000"]'); await click(page, '#sheet [data-nudge="-10000"]');
+check('after +1 min +10 s', [await page.locator('#clockTime').textContent(), await page.locator('#sheetClock').textContent()], ['34:10', '34:10']);
+await click(page, '#sheet [data-nudge="10000"]');
+await click(page, '#sheet [data-close]');
+check('clock sheet closed', await page.locator('#sheet[open]').count(), 0);
 await click(page, '[data-field-player="14"]'); await tapPitch(page, 40, 125);
 await page.locator('[data-attack="point"]').dblclick();
 check('double tap logs once', (await liveMeta(page)).log.filter((e) => !e.deleted).length, 1);

@@ -98,10 +98,8 @@
     <header class="topbar">
       <div class="clock">
         <span id="halfLabel" class="half"></span>
-        <span id="clockTime" class="time"></span>
+        <button id="clockAdjust" class="time-btn" aria-label="Adjust the clock"><span id="clockTime" class="time"></span><small>adjust</small></button>
         <button id="clockToggle" class="small"></button>
-        <button class="small" data-nudge="-60000" aria-label="Minus one minute">−1</button>
-        <button class="small" data-nudge="60000" aria-label="Plus one minute">+1</button>
         <button id="nextHalf" class="small">Next half</button>
       </div>
       <div class="scores">
@@ -120,7 +118,6 @@
       <div class="tools">
         <button id="editMatch" class="small" hidden>Edit match</button>
         <button id="viewToggle" class="small view-toggle">Stats</button>
-        <button id="flip" class="small">Flip ends</button>
         <button id="openEvents" class="small">Events</button>
         <button id="openExport" class="small">Export</button>
       </div>
@@ -128,7 +125,7 @@
 
     <main class="live-main">
       <section class="pitch-area">
-        <div id="dirLabel" class="dir-label"></div>
+        <div class="dir-row"><div id="dirLabel" class="dir-label"></div><button id="flip" class="small">Flip ends</button></div>
         <div id="pitch" class="pitch-wrap"></div>
         <div id="recent" class="recent" aria-live="polite"></div>
         <div id="sinbin" class="sinbin" aria-live="polite"></div>
