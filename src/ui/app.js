@@ -592,8 +592,15 @@ const byId = (id) => S.log.find((e) => e.id === id);
 
 // ---------- live screen ----------
 let pitch;
+// The shot map follows the half being played: 2nd half shows 2nd-half shots
+// (JJ, 2026-12-09). The 1st half and extra time show both halves.
+function followHalf() {
+  S.filters.half = S.meta?.clock?.half === 2 ? 2 : 'all';
+}
+
 function startLive() {
   banner('');
+  followHalf();
   if (!pitch) pitch = createPitch($('#pitch'), { onTap });
   show('live');
   render();
@@ -1228,6 +1235,7 @@ document.addEventListener('click', (e) => {
   else if (d.confirmHalf !== undefined) {
     const flip = $('#flipNext').checked;
     S.meta = { ...S.meta, clock: Clock.nextHalf(Clock.stop(S.meta.clock, now())), dir: flip ? (S.meta.dir === 'right' ? 'left' : 'right') : S.meta.dir };
+    followHalf();
     saveMeta(); closeSheet(); render();
   } else if (d.scorer && S.sheet?.kind === 'scorer') {
     const n = Number(d.scorer);
