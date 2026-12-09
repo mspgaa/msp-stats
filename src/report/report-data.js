@@ -208,7 +208,7 @@ export function matchEndMs(log, clock, cfg = CONFIG) {
   const evs = activeEvents(log);
   const half = Math.max(clock?.half ?? 1, ...evs.map((e) => e.half));
   const latest = Math.max(0, ...evs.filter((e) => e.half === half).map((e) => e.timeMs));
-  const cur = half === (clock?.half ?? 1) ? Math.max(clock?.bankedMs ?? 0, latest) : latest;
+  const cur = played[half] ?? (half === (clock?.half ?? 1) ? Math.max(clock?.bankedMs ?? 0, latest) : latest);
   return matchMs(half, cur, played, cfg);
 }
 

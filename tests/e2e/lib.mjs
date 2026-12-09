@@ -1,0 +1,80 @@
+// Helpers to drive the real app like a logger on an iPad (1180x747).
+import { createRequire } from 'node:module';
+export const { chromium } = createRequire(import.meta.url)('playwright');
+export const MIN = 60000;
+export const BASE = 'http://localhost:8000/';
+
+export async function open({ start = Date.parse('2026-12-10T19:30:00Z'), sw = 'block' } = {}) {
+  const browser = await chromium.launch();
+  const ctx = await browser.newContext({ viewport: { width: 1180, height: 747 }, hasTouch: true, serviceWorkers: sw, acceptDownloads: true });
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+  await page.clock.install({ time: start });
+  await page.clock.pauseAt(start);
+  await page.goto(BASE);
+  await page.waitForSelector('#home:not([hidden])');
+  return { browser, ctx, page, errors };
+}
+
+export const click = (page, sel) => page.locator(sel).first().click();
+
+// Tap a pitch spot given normalised metres (x across, y from OUR goal).
+export async function tapPitch(page, x, y) {
+  const pt = await page.evaluate(([x, y]) => {
+    const svg = document.querySelector('#pitch svg');
+    const g = svg.querySelector('g');
+    const m = g.getScreenCTM(); // includes the dir transform
+    return { sx: m.a * x + m.c * y + m.e, sy: m.b * x + m.d * y + m.f };
+  }, [x, y]);
+  await page.mouse.click(pt.sx, pt.sy);
+}
+
+export async function setupMatch(page, { opp = null, starters = 15, subs = 8, turnovers = true, koOurs = true, koTheirs = true } = {}) {
+  await click(page, '#goNew');
+  await page.waitForSelector('#setup:not([hidden])');
+  // Opposition from the pick-list
+  await click(page, '#fOpp');
+  const pick = opp ? `#fOpp + .combo-list [data-pick="${opp}"]` : '#fOpp + .combo-list [data-pick]';
+  await click(page, pick);
+  for (const [id, on] of [['turnovers', turnovers], ['kickouts_ours', koOurs], ['kickouts_theirs', koTheirs]]) {
+    const box = page.locator(`[data-module="${id}"]`);
+    if ((await box.isChecked()) !== on) await box.click({ force: true });
+  }
+  // Clear any remembered team, then place from the bank by tap-tap.
+  for (let i = 0; i < 40; i++) {
+    const placed = page.locator('.tp-slot .pchip, .tp-subs .pchip');
+    if (!(await placed.count())) break;
+    await placed.first().click();
+    await click(page, '.tp-bank h4');
+  }
+  for (let n = 1; n <= starters; n++) {
+    await click(page, '.tp-bank .pchip');
+    await click(page, `[data-slot="${n}"]`);
+  }
+  for (let i = 0; i < subs; i++) {
+    await click(page, '.tp-bank .pchip');
+    await click(page, '.tp-subs h4');
+  }
+  await page.screenshot({ path: '/tmp/setup-full.png' });
+  await click(page, '#setupSubmit');
+  await page.waitForSelector('#live:not([hidden])');
+}
+
+export async function lineup(page) {
+  return page.evaluate(async () => {
+    const { loadMatches } = await import('/src/db.js');
+    const m = (await loadMatches()).find((x) => x.status === 'live');
+    return m.lineup;
+  });
+}
+
+export async function liveMeta(page) {
+  return page.evaluate(async () => {
+    const { loadMatches, loadEvents } = await import('/src/db.js');
+    const all = await loadMatches();
+    const m = all.sort((a, b) => b.createdAt - a.createdAt)[0];
+    return { meta: m, log: await loadEvents(m.id) };
+  });
+}

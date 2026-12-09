@@ -1304,9 +1304,12 @@ async function prepareFile(kind) {
     const ctx = exportCtx();
     if (kind === 'zip') {
       const slug = matchSlug(ctx.meta);
-      const meta = { ...ctx.meta, exportedAt: now() };
+      // Saved at full time before "End match": count the half being played too.
+      const c = ctx.meta.clock;
+      const played = c && ctx.meta.status === 'live' ? { ...(c.played ?? {}), [c.half]: Clock.elapsedMs(c, now()) } : (c?.played ?? {});
+      const meta = { ...ctx.meta, exportedAt: now(), clock: { ...c, played } };
       data = zipFiles([
-        { name: `${slug}_events.csv`, text: eventsToCsv(ctx.log, CONFIG, ctx.meta.lineup ?? [], ctx.meta.clock?.played, ctx.meta.unreliable) },
+        { name: `${slug}_events.csv`, text: eventsToCsv(ctx.log, CONFIG, ctx.meta.lineup ?? [], played, ctx.meta.unreliable) },
         { name: `${slug}_header.json`, text: JSON.stringify(matchHeader(meta), null, 2) },
       ]);
       name = `${slug}_match.zip`; type = 'application/zip';
