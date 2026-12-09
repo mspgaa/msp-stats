@@ -240,3 +240,61 @@ button:active { transform: none; }
 .undo { background: none !important; min-height: 32px; padding: 0 2px; align-self: flex-end; color: var(--muted); text-decoration: underline; text-underline-offset: 3px; font-weight: 600; }
 .undo:disabled { opacity: .35; }
 .out[data-attack="short"] { font-size: 14px; }
+
+/* ---------- Bottom strip: last event + timeline (JJ, 2026-12-09) ---------- */
+.live-main { grid-template-rows: minmax(0, 1fr) auto; }
+.recent, #undo { display: none !important; }
+.strip { grid-column: 1 / -1; display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 20px; align-items: stretch;
+  padding: 8px max(16px, env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  border-top: 2px solid var(--rule, #141416); background: #fff; }
+.strip .last { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; background: #fff; box-shadow: inset 0 0 0 1px var(--line); overflow: hidden; min-height: 58px; }
+.strip .tap { display: grid; grid-template-columns: 6px minmax(0, 1fr); align-items: stretch; background: none; min-height: 58px; padding: 0; text-align: left; }
+.strip .bar { background: var(--neutral); }
+.strip .last.score .bar { background: var(--score); }
+.strip .last.miss .bar { background: var(--miss); }
+.strip .last.empty { grid-template-columns: 6px 1fr; color: var(--muted); }
+.strip .last.empty .bar { background: var(--line); }
+.strip .tx { align-self: center; padding: 4px 12px; line-height: 1.2; min-width: 0; }
+.strip .tx b { display: block; font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.strip .tx small { color: var(--muted); font-size: 12.5px; font-weight: 500; }
+.strip .un { margin-right: 8px; min-height: 40px; padding: 0 14px; background: var(--ink); color: #fff; font-size: 14px; }
+.strip .run { position: absolute; left: 6px; right: 0; bottom: 0; height: 3px; background: var(--ink); transform-origin: left; animation: run var(--dur) linear var(--delay) forwards; }
+@keyframes run { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+.strip .tl { position: relative; min-height: 58px; }
+.strip .lab { position: absolute; left: 0; width: 64px; font-size: 11px; font-weight: 800; color: var(--muted); letter-spacing: .04em; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.strip .lab.us { top: 4px; } .strip .lab.them { top: 26px; }
+.strip .track { position: absolute; left: 72px; right: 14px; top: 0; bottom: 0; }
+.strip .axis { position: absolute; left: 0; right: 0; top: 21px; height: 1px; background: var(--ink); }
+.strip .played { position: absolute; left: 0; top: 0; height: 42px; background: rgba(20,20,22,.045); }
+.strip .tk { position: absolute; top: 21px; height: 5px; border-left: 1px solid var(--ink); }
+.strip .tk b { position: absolute; top: 22px; transform: translateX(-50%); font-size: 11px; color: var(--muted); font-weight: 600; }
+.strip .now { position: absolute; top: -2px; height: 46px; border-left: 2px solid var(--accent); }
+.strip .m { position: absolute; width: 10px; height: 10px; transform: translateX(-50%); }
+.strip .m.us { top: 6px; } .strip .m.them { top: 27px; }
+.strip .m.score { background: var(--score); }
+.strip .m.goal { width: 12px; height: 14px; }
+.strip .m.us.goal { top: 3px; }
+.strip .m.miss { background: #fff; box-shadow: inset 0 0 0 2px var(--miss); }
+.strip .m.to { background: var(--neutral); height: 4px; top: 9px; }
+.strip .m.them.score { background: var(--ink); }
+
+/* Shot map filters sit on the same row as the attack direction label. */
+.pitch-area { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); column-gap: 12px; }
+.pitch-area > .dir-label { grid-row: 1; grid-column: 1; align-self: center; padding: 0 4px; text-align: left; }
+.pitch-area > .filters { grid-row: 1; grid-column: 2; justify-content: flex-end; padding: 0 0 6px; gap: 6px; }
+.pitch-area > .pitch-wrap { grid-row: 2; grid-column: 1 / -1; }
+.filters .seg button { min-height: 34px; font-size: 13px; padding: 0 10px; }
+.filters select { min-height: 34px; font-size: 13px; }
+/* Strip, tighter so the panel never scrolls on an iPad. */
+.strip { padding-top: 5px; padding-bottom: calc(5px + env(safe-area-inset-bottom)); }
+.strip .last, .strip .tap { min-height: 48px; }
+.strip .tl { min-height: 48px; }
+.strip .lab.us { top: 2px; } .strip .lab.them { top: 21px; }
+.strip .axis, .strip .tk { top: 18px; }
+.strip .tk b { top: 16px; font-size: 10.5px; }
+.strip .played { height: 34px; }
+.strip .now { height: 38px; }
+.strip .m.us { top: 4px; } .strip .m.them { top: 23px; }
+.strip .m.us.goal { top: 2px; } .strip .m.to { top: 7px; }
+@media (min-width: 901px) { .panel .chips:not(.named) .chip { min-height: 40px; } .panel .out { min-height: 40px; } }
+@media (min-width: 901px) { .tabs button { min-height: 36px; } .formation, .frow { gap: 3px; } }

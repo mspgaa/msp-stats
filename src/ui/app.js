@@ -901,6 +901,61 @@ function shortLabel(ev) {
   return `${def.short}${ev.player ? ` #${ev.player}` : ''}`;
 }
 
+// ---------- Bottom strip: last event + timeline of this half ----------
+// JJ, 2026-12-09: replaces the floating boxes. The last event stays in a
+// square box (tap to fix, Undo); a line under it runs down for the first
+// few seconds. The timeline shows this half: MSP above the line, them below.
+function stripMark(ev) {
+  if (ev.type === 'attack') {
+    const o = outcomeDef('attack', ev.outcome);
+    const kind = o.score ? (o.score === 'goal' ? 'score goal' : 'score') : o.shot ? 'miss' : 'to';
+    return { lane: 'us', kind };
+  }
+  if (ev.type === 'opp_score' && ev.delta > 0) return { lane: 'them', kind: ev.outcome === 'goal' ? 'score goal' : 'score' };
+  return null;
+}
+
+function lastLabel(ev) {
+  const min = `${Math.floor((ev.timeMs ?? 0) / 60000) + 1}'`;
+  const def = outcomeDef(ev.type, ev.outcome);
+  if (ev.type === 'attack') {
+    const who = ev.player != null ? (lineupEntry(S.meta?.lineup, ev.player) ? surnameInitial(lineupEntry(S.meta.lineup, ev.player).name) : `#${ev.player}`) : US;
+    return { min, text: `${who} · ${def.label}`, cls: def.score ? 'score' : def.shot ? 'miss' : 'neutral' };
+  }
+  if (ev.type === 'kickout') return { min, text: `${ev.team === 'ours' ? US : them()} kickout · ${kickoutWeWon(ev) ? `${US} won` : `${them()} won`}`, cls: kickoutWeWon(ev) ? 'score' : 'miss' };
+  if (ev.type === 'opp_score') return { min, text: `${them()} ${def.label}${ev.delta > 0 ? '' : ' removed'}`, cls: 'neutral' };
+  return { min, text: shortLabel(ev), cls: 'neutral' };
+}
+
+function renderStrip() {
+  const el = $('#strip');
+  if (!el || !S.meta) return;
+  const c = S.meta.clock;
+  const t = now();
+  const len = Math.max(Clock.halfLengthMs(c.half), Clock.elapsedMs(c, t));
+  const X = (ms) => `${Math.min(100, (ms / len) * 100).toFixed(2)}%`;
+  const last = lastActive(S.log);
+  const fresh = last && S.recent.find((r) => r.id === last.id);
+  let box = '<div class="last empty"><span class="bar"></span><span class="tx"><b>Nothing logged yet</b><small>The last event shows here</small></span></div>';
+  if (last) {
+    const l = lastLabel(last);
+    const run = fresh ? `<span class="run" style="--dur:${CONFIG.UNDO_WINDOW_MS}ms;--delay:${fresh.at - t}ms"></span>` : '';
+    box = `<div class="last ${l.cls}"><button class="tap" data-recent="${last.id}"><span class="bar"></span><span class="tx"><b>${esc(l.min)} ${esc(l.text)}</b><small>Tap to fix</small></span></button>
+      <button class="un" id="stripUndo">Undo</button>${run}</div>`;
+  }
+  const marks = activeEvents(S.log).filter((ev) => ev.half === c.half).map((ev) => {
+    const m = stripMark(ev);
+    return m ? `<i class="m ${m.lane} ${m.kind}" style="left:${X(ev.timeMs ?? 0)}"></i>` : '';
+  }).join('');
+  const step = c.half <= 2 ? 5 : 2;
+  const ticks = [];
+  for (let m = 0; m * 60000 <= len; m += step) ticks.push(`<span class="tk" style="left:${X(m * 60000)}"><b>${m}'</b></span>`);
+  const nowMs = Clock.elapsedMs(c, t);
+  el.innerHTML = `${box}<div class="tl"><span class="lab us">${esc(US)}</span><span class="lab them">${esc(them())}</span>
+    <div class="track"><span class="played" style="width:${X(nowMs)}"></span><span class="axis"></span>${ticks.join('')}${marks}<span class="now" style="left:${X(nowMs)}"></span></div></div>`;
+}
+setInterval(() => { if (!$('#live').hidden) renderStrip(); }, 5000);
+
 function renderRecent() {
   const t = now();
   S.recent = S.recent.filter((r) => t - r.at < CONFIG.UNDO_WINDOW_MS && byId(r.id) && !byId(r.id).deleted);
@@ -911,6 +966,7 @@ function renderRecent() {
       <svg viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="16" pathLength="100"></circle></svg>
       <span>${esc(shortLabel(ev))}</span><small>tap to fix</small></button>`;
   }).join('');
+  renderStrip();
 }
 
 // ---------- dialogs ----------
@@ -1205,7 +1261,7 @@ document.addEventListener('click', (e) => {
     if (delta < 0 && (d.opp === 'goal' ? s.goals : s.points) < 1) return;
     if (inSheet) closeSheet();
     logEvent({ type: 'opp_score', outcome: d.opp, delta });
-  } else if (b.id === 'undo') { const last = lastActive(S.log); if (last) removeEvent(last.id); }
+  } else if (b.id === 'undo' || b.id === 'stripUndo') { const last = lastActive(S.log); if (last) removeEvent(last.id); }
   else if (b.id === 'clockToggle') {
     const c = S.meta.clock;
     S.meta = { ...S.meta, clock: Clock.isRunning(c) ? Clock.stop(c, now()) : Clock.start(c, now()) };
