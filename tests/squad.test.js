@@ -102,3 +102,19 @@ test('old picks are tidied: duplicate or out-of-range starters become subs', () 
   assert.equal(p.d, undefined);
   assert.equal(new Set([p.b.number, p.c.number, p.e.number]).size, 3);
 });
+
+test('surnames keep their particles (O, Mac, de, Ní...)', () => {
+  assert.equal(surnameInitial('Conor O Connor'), 'O Connor C.');
+  assert.equal(surnameInitial('Padraig Mac Giolla Phadraig'), 'Mac Giolla Phadraig P.');
+  assert.equal(surnameInitial('Tadhg de Búrca'), 'de Búrca T.');
+  assert.equal(surnameInitial('Seán Ó Sé'), 'Ó Sé S.');
+  assert.equal(surnameInitial("Cian O'Brien"), "O'Brien C.");
+  assert.equal(shortName('Sean Óg Murphy'), 'Murphy');
+  assert.equal(shortName('Conor O Connor'), 'O Connor');
+  assert.equal(surnameInitial(''), '');
+});
+
+test('FW / DF / GKP are read as positions, not names', () => {
+  const p = parseSquadText('41, Padraig Mac Giolla Phadraig, FW\n44, Tadhg de Búrca, DF\n1, Ann Keeper, GKP');
+  assert.deepEqual(p.map((x) => [x.name, x.position]), [['Padraig Mac Giolla Phadraig', 'FW'], ['Tadhg de Búrca', 'DF'], ['Ann Keeper', 'GKP']]);
+});

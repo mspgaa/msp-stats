@@ -6,7 +6,7 @@ import { activeEvents, sortEvents } from './log.js';
 // Player buttons are laid out like the team sheet, top to bottom.
 export const FORMATION_ROWS = [[1], [2, 3, 4], [5, 6, 7], [8, 9], [10, 11, 12], [13, 14, 15]];
 
-const POSITIONS = /^(gk|fb|hb|mf|mid|hf|ff|def|fwd|cb|wb|cf|sub)$/i;
+const POSITIONS = /^(gk|gkp|fb|hb|mf|mid|hf|ff|df|def|fw|fwd|cb|wb|cf|chb|chf|cfb|cff|sub)$/i;
 
 // Turn pasted or imported text into players. One player per line, e.g.
 //   "14, Sean Murphy, FF"   or   "Sean Murphy\t14"   or just   "Sean Murphy"
@@ -50,17 +50,25 @@ export function squadToCsv(squad) {
   return ['number,name,position', ...sortSquad(squad).map((p) => [p.number, p.name, p.position].map(cell).join(','))].join('\n') + '\n';
 }
 
-// "Sean Murphy" -> "Murphy". Used on the small player buttons.
-// "Eoin Bosco Ryan" -> "Ryan E." (for the player buttons)
-export function surnameInitial(name) {
+// Irish (and other) surname particles: "Conor O Connor" -> "O Connor",
+// "Padraig Mac Giolla Phadraig" -> "Mac Giolla Phadraig", "Tadhg de Búrca" -> "de Búrca".
+const PARTICLES = new Set(['o', 'ó', 'ua', 'mac', 'mc', 'mag', 'ní', 'ni', 'nic', 'uí', 'ui', 'mhic', 'giolla', 'de', 'di', 'du', 'le', 'la', 'van', 'von']);
+function splitName(name) {
   const parts = String(name ?? '').trim().split(/\s+/).filter(Boolean);
-  if (parts.length < 2) return parts[0] ?? '';
-  return `${parts.at(-1)} ${parts[0][0].toUpperCase()}.`;
+  let i = parts.length - 1;
+  while (i > 1 && PARTICLES.has(parts[i - 1].toLowerCase())) i -= 1;
+  return { first: parts.length > 1 ? parts[0] : '', surname: parts.slice(Math.max(i, 0)).join(' ') };
 }
 
+// "Sean Murphy" -> "Murphy". Used in the PDF lists.
 export function shortName(name) {
-  const parts = String(name ?? '').trim().split(/\s+/);
-  return parts.length > 1 ? parts[parts.length - 1] : parts[0] ?? '';
+  return splitName(name).surname;
+}
+
+// "Eoin Bosco Ryan" -> "Ryan E." (for the player buttons)
+export function surnameInitial(name) {
+  const { first, surname } = splitName(name);
+  return first ? `${surname} ${first[0].toUpperCase()}.` : surname;
 }
 
 // picks: { playerId: { role: 'start'|'sub'|'out', number } }

@@ -923,6 +923,20 @@ function render() {
   S.binKey = '';
   renderSinBin();
   if (S.sheet && $('#sheet').open) renderSheet();
+  fitNames($('#panelBody'));
+}
+
+// Shrink any player name that doesn't fit its button (long surnames, narrow
+// bench buttons) instead of cutting it off with "...".
+function fitNames(root) {
+  for (const el of root?.querySelectorAll('.chip.named .nm') ?? []) {
+    if (el.scrollWidth <= el.clientWidth + 0.5) continue;
+    let size = parseFloat(getComputedStyle(el).fontSize);
+    while (el.scrollWidth > el.clientWidth + 0.5 && size > 10) {
+      size -= 0.5;
+      el.style.setProperty('font-size', `${size}px`, 'important');
+    }
+  }
 }
 
 // ---------- second screen: quick stats ----------
@@ -1196,6 +1210,11 @@ function flagsHtml(halves) {
 }
 
 function renderSheet() {
+  renderSheetBody();
+  fitNames($('#sheet'));
+}
+
+function renderSheetBody() {
   const d = $('#sheet');
   const sh = S.sheet;
   const nums = attackNumbers(S.log);
