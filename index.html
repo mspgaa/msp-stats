@@ -15,6 +15,7 @@
   <section id="setup" class="screen setup" hidden>
     <form id="setupForm" class="card">
       <div class="list-head"><button type="button" class="back" id="setupMenu" data-home>‹ Menu</button><h1 id="setupTitle">New match</h1></div>
+      <div class="setup-cols"><div class="setup-left">
       <div class="grid2">
         <label>Opposition<div class="combo"><input id="fOpp" required autocomplete="off" placeholder="Search or add a team" data-list="opposition"><div class="combo-list" hidden></div></div></label>
         <label>Date<input id="fDate" type="date" required></label>
@@ -39,15 +40,17 @@
         <label class="colour-pick"><span class="swatch" id="swSetThem"></span><span>Opposition</span>
           <input type="color" id="cThem1" aria-label="Opposition main colour"><input type="color" id="cThem2" aria-label="Opposition second colour"></label>
       </div>
-      <h2>Match-day team</h2>
-      <p id="teamCount" class="muted"></p>
-      <div id="teamPick" class="team-pick"></div>
-      <div class="row"><button type="button" id="editSquad">Edit squad list</button></div>
       <h2>Stats to track</h2>
       <p class="muted">Locked once the match starts.</p>
       <div id="fModules" class="toggles"></div>
       <button class="primary big" type="submit" id="setupSubmit">Start match</button>
       <button class="big" type="button" id="setupBack" hidden>Back to match without saving</button>
+      </div><div class="setup-right">
+      <h2>Match-day team</h2>
+      <p id="teamCount" class="muted"></p>
+      <div id="teamPick" class="team-pick"></div>
+      <div class="row"><button type="button" id="editSquad">Edit squad list</button></div>
+      </div></div>
     </form>
   </section>
 

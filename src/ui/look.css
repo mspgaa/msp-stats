@@ -326,3 +326,22 @@ button:active { transform: none; }
 .stats-table td small { font-size: 13px; color: var(--ink); font-weight: 700; }
 /* Kickout zones: cell tinted from red (we lost them all) to green (won all). */
 .zone-grid td.zt { background: color-mix(in srgb, color-mix(in srgb, #0f7a3a var(--won), #c4261d) 24%, #fff); }
+
+/* Setup in two columns on an iPad: match details left, team right (JJ, 2026-12-09). */
+@media (min-width: 901px) {
+  .setup { place-items: start center; padding-top: 20px; }
+  .setup .card { width: min(1140px, 100%); padding: 22px 26px; }
+  .setup-cols { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 28px; align-items: start; }
+  .setup-left .grid2 { gap: 10px 12px; }
+  .setup-left h2:first-of-type { margin-top: 18px; }
+  .setup-right h2 { margin-top: 0; }
+  .setup-right { position: sticky; top: 12px; }
+  .setup .toggles { margin: 6px 0 14px; gap: 2px; }
+  .setup .colours { grid-template-columns: 1fr; gap: 6px; }
+}
+
+/* Stats tables: each team's colours as a stripe under its headings. */
+.stats-view h3:has(.tdot.us) { border-bottom: 3px solid; border-image: linear-gradient(90deg, var(--us1, #d71920) 0 85%, var(--us2, #fff) 85%) 1; }
+.stats-view h3:has(.tdot.them) { border-bottom: 3px solid; border-image: linear-gradient(90deg, var(--them1, #1f4fa8) 0 85%, var(--them2, #fff) 85%) 1; }
+.stats-view h3 .tdot { display: none; }
+.stats-view .mini-pitch { max-width: 520px; margin: 0 auto; }

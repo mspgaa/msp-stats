@@ -822,7 +822,7 @@ function renderStatsView() {
   };
   $('#statsZones').innerHTML = `<p class="muted small">Kickouts by zone: ${US} won / total</p><div class="zone-grids">${grid(`${tdot('us')}${US} kickouts`, total.kickoutsOurs)}${grid(`${tdot('them')}${esc(them())} kickouts`, total.kickoutsTheirs)}</div>`;
 
-  if (!statsPitch) statsPitch = createPitch($('#statsPitch'), { onTap: () => {} });
+  if (!statsPitch) statsPitch = createPitch($('#statsPitch'), { onTap: () => {}, half: true });
   statsPitch.render({ dir: 'right', mode: 'attack', shots: shotList(S.log), kickouts: [], koTeam: 'ours', koZones: {}, pending: null });
   fitStats();
   // Again once the shot map and fonts have settled (iPad can lay out late).

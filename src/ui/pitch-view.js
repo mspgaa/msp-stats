@@ -22,7 +22,9 @@ function transformFor(dir, cfg) {
   return dir === 'right' ? 'matrix(0,1,1,0,0,0)' : `matrix(0,-1,-1,0,${L},${W})`;
 }
 
-function markings(g, cfg) {
+let pitchCount = 0;
+
+function markings(g, cfg, clipId) {
   const { lengthM: L, widthM: W } = cfg.PITCH;
   const line = (y, cls = 'line') => el('line', { x1: 0, y1: y, x2: W, y2: y, class: cls }, g);
   el('rect', { x: 0, y: 0, width: W, height: L, class: 'turf' }, g);
@@ -35,20 +37,24 @@ function markings(g, cfg) {
     const dY = gy + s * 20;
     el('path', { d: `M ${W / 2 - 13} ${dY} A 13 13 0 0 ${s > 0 ? 0 : 1} ${W / 2 + 13} ${dY}`, class: 'line' }, g);
     const r = cfg.TWO_POINT_ARC_M;
-    el('path', { d: `M ${W / 2 - r} ${gy} A ${r} ${r} 0 0 ${s > 0 ? 0 : 1} ${W / 2 + r} ${gy}`, class: 'arc', 'clip-path': 'url(#arc-clip)' }, g);
+    el('path', { d: `M ${W / 2 - r} ${gy} A ${r} ${r} 0 0 ${s > 0 ? 0 : 1} ${W / 2 + r} ${gy}`, class: 'arc', 'clip-path': `url(#${clipId})` }, g);
   }
   el('rect', { x: 0, y: 0, width: W, height: L, class: 'line' }, g);
 }
 
-export function createPitch(container, { onTap }) {
+// half: true shows only the half we attack, goal at the top, for shot maps.
+export function createPitch(container, { onTap, half = false }) {
   const cfg = CONFIG;
   const { lengthM: L, widthM: W } = cfg.PITCH;
-  const svg = el('svg', { viewBox: `${-M} ${-M} ${L + 2 * M} ${W + 2 * M}`, class: 'pitch', role: 'img', 'aria-label': 'Pitch. Tap to place.' });
+  const box = half ? `${-M} ${-M} ${W + 2 * M} ${L / 2 + 1 + M}` : `${-M} ${-M} ${L + 2 * M} ${W + 2 * M}`;
+  const svg = el('svg', { viewBox: box, class: 'pitch', role: 'img', 'aria-label': 'Pitch. Tap to place.' });
   const defs = el('defs', {}, svg);
-  // The 2-point arc stops at each 20 m line
-  el('rect', { x: 0, y: 20, width: W, height: L - 40 }, el('clipPath', { id: 'arc-clip' }, defs));
+  // The 2-point arc stops at each 20 m line. Each pitch needs its own clip
+  // id: a clip inside a hidden pitch doesn't work for the other one.
+  const clipId = `arc-clip-${++pitchCount}`;
+  el('rect', { x: 0, y: 20, width: W, height: L - 40 }, el('clipPath', { id: clipId }, defs));
   const field = el('g', {}, svg);
-  markings(field, cfg);
+  markings(field, cfg, clipId);
   const zoneLines = el('g', { class: 'zones' }, field);
   const marks = el('g', {}, field);
   const labels = el('g', {}, svg);
@@ -71,7 +77,8 @@ export function createPitch(container, { onTap }) {
   // view: { dir, mode: 'attack'|'kickout', shots, kickouts, koTeam, koZones, pending }
   function render(view) {
     dir = view.dir;
-    field.setAttribute('transform', transformFor(dir, cfg));
+    // Half view: attacking goal (far end) at the top, attacker's left on the left.
+    field.setAttribute('transform', half ? `matrix(1,0,0,-1,0,${L})` : transformFor(dir, cfg));
     marks.replaceChildren();
     labels.replaceChildren();
     zoneLines.replaceChildren();
