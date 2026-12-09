@@ -298,3 +298,5 @@ button:active { transform: none; }
 .strip .m.us.goal { top: 2px; } .strip .m.to { top: 7px; }
 @media (min-width: 901px) { .panel .chips:not(.named) .chip { min-height: 40px; } .panel .out { min-height: 40px; } }
 @media (min-width: 901px) { .tabs button { min-height: 36px; } .formation, .frow { gap: 3px; } }
+/* Pitch as wide as it can go: thinner side margins (JJ, 2026-12-09). */
+@media (min-width: 901px) { .pitch-area { padding-left: max(6px, env(safe-area-inset-left)); padding-right: 6px; } }
