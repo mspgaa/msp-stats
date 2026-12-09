@@ -158,3 +158,5 @@ vite.config.ts.timestamp-*
 analysis/sample-data/season-report/
 __pycache__/
 .pytest_cache/
+analysis/sample-data/match-reports/
+*.sqlite

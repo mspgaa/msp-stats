@@ -1,6 +1,12 @@
-# Season analysis (laptop)
+# Match and season analysis (laptop)
 
-Turns the iPad's **Full match data** `.zip` exports into a 4-page season PDF plus CSV tables.
+Three scripts read the iPad's **Full match data** `.zip` exports (events CSV + header JSON, data format v2 to v4):
+
+| Script | Makes | When |
+|---|---|---|
+| `match_report.py` | An after-match report (HTML, prints to a ~6-page A4 PDF) | After every game |
+| `season.py` | A 4-page season PDF + CSV tables | Every few weeks |
+| `to_sqlite.py` | One `msp.sqlite` with `matches`, `events`, `lineups` tables | When you want your own SQL |
 
 ## One-time setup (Windows)
 
@@ -21,9 +27,32 @@ py analysis/season.py C:\MSP\matches --competition League --from 2027-03-01
 
 3. Open `C:\MSP\matches\season-report\season_report.pdf`. The numbers behind each chart are in `season-report\tables\*.csv` (open in Excel).
 
-Try it now on fake data: `py analysis/season.py analysis/sample-data`.
+Try it now on fake data: `py analysis/match_report.py analysis/sample-data` or `py analysis/season.py analysis/sample-data`.
 
-## What's in the report
+## After-match report
+
+```
+py analysis/match_report.py C:\MSP\matches                 # newest match in the folder
+py analysis/match_report.py C:\MSP\matches --match kilcrea  # by date, opposition or id
+py analysis/match_report.py C:\MSP\matches --all --pdf     # every match, plus PDFs (uses Edge/Chrome)
+```
+
+Opens in any browser from `C:\MSP\matches\match-reports\`. The other matches in the folder give the "season avg" and expected points.
+
+| Section | Shows |
+|---|---|
+| Header + 8 numbers | Score, half scores, play v frees; attacks, conversion, points per attack, shot accuracy, kickouts kept / won, attack turnovers, turnover balance (each v season average) |
+| Takeaways | Up to 9 auto lines, each with its number (rules, not AI: check against the video) |
+| How the match went | Score worm with goals, sin-bin spells and a kickout strip; unanswered runs; longest spells without scoring; points for/against in each 10 minutes |
+| Attacks | Funnel per half and per 10-minute spell; by numbers on the pitch (level / man up / man down) |
+| Shooting | Shot map (shape = play/free, fill = score/miss, shirt numbers); play v frees, inside v beyond the arc, points per shot, miss types; by distance; expected points |
+| Kickouts | Both maps in the kicker's view with zone counts; clean / breaks / out; short-mid-long; points scored after each kind of kickout (won/lost, ours/theirs) |
+| Players | Minutes (from subs and cards), score, play and free shooting, misses, points v expected, attack turnovers, turnovers won/lost, cards |
+| Subs and cards, against the other matches, data checks | Timeline of subs/cards; this match v every other match; missing details, "not confident" flags, untracked stats |
+
+"Not confident" data is shown in the match report (and listed under Data checks) but left out of season comparisons; `season.py --include-unreliable` keeps it.
+
+## What's in the season report
 
 | Page | Shows | Training question |
 |---|---|---|
@@ -42,7 +71,9 @@ Try it now on fake data: `py analysis/season.py analysis/sample-data`.
 
 ## Files
 
-- `stats.py`: all the numbers (pure functions, tested).
-- `season.py`: draws the PDF and writes the tables.
-- `test_stats.py`: run with `py -m pytest analysis` (the last test needs Node, as it builds exports with the app's own code).
-- `sample-data/`: 12 fake matches from `node scripts/make-sample-matches.js`.
+- `stats.py`: loading + season numbers (pure functions, tested).
+- `match_stats.py`: one match's numbers (pure functions, tested).
+- `charts.py`: the report's charts (matplotlib, inline SVG, Paper look).
+- `match_report.py`, `season.py`, `to_sqlite.py`: the three scripts above.
+- `test_*.py`: run with `py -m pytest analysis` (two tests need Node, as they build exports with the app's own code).
+- `sample-data/`: 12 simulated matches from `node scripts/make-sample-matches.js` (possession by possession, with subs, cards, turnovers and a "not confident" flag).

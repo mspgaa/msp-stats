@@ -203,9 +203,10 @@ def main(argv=None):
     ap.add_argument("--competition", help="only this competition, e.g. League")
     ap.add_argument("--from", dest="date_from", help="first date, YYYY-MM-DD")
     ap.add_argument("--to", dest="date_to", help="last date, YYYY-MM-DD")
+    ap.add_argument("--include-unreliable", action="store_true", help='keep data marked "not confident" (left out by default)')
     args = ap.parse_args(argv)
 
-    matches, events, problems = stats.load_folder(args.folder)
+    matches, events, problems = stats.load_folder(args.folder, include_unreliable=args.include_unreliable)
     matches, events = stats.filter_matches(matches, events, args.competition, args.date_from, args.date_to)
     for p in problems:
         print("WARNING:", p)
