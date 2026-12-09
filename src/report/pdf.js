@@ -280,7 +280,7 @@ function pageKickouts(k, R, scope, halves, cfg) {
   maps.forEach(([team, title, on], i) => {
     const x = 118 + i * 86;
     const p = panel(k, x, 30, 83, 165, `${title} - where they landed`);
-    if (!on) { notTracked(k, p, 'Their kickouts'); return; }
+    if (!on) { notTracked(k, p, `${team === 'ours' ? R.us : R.them} kickouts`); return; }
     const { lengthM: L, widthM: W } = cfg.PITCH;
     // leave a gutter on the right for the SHORT / MID / LONG labels
     const s = Math.min((p.w - 8) / W, (p.h - 10) / L);

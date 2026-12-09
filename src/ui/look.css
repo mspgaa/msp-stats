@@ -403,3 +403,7 @@ input::placeholder { color: #9a9a9f; font-weight: 400; }
 .out.two-line { white-space: normal; font-size: 13px; line-height: 1.1; }
 /* "Still logging?" is only a reminder: taps go through to the pitch. */
 .idle-nudge { pointer-events: none; }
+/* Sin-bin / sent-off pills sit under the pitch, not over the filters (2026-12-09). */
+.pitch-area > .sinbin { top: auto; bottom: 6px; left: 8px; }
+/* End-of-half list never pushes the buttons off the screen. */
+.sheet .ev-list.gaps { max-height: 34vh; overflow-y: auto; }

@@ -103,8 +103,19 @@ async function boot() {
   const lastWithTeam = matches.filter((m) => m.lineup?.length).sort((a, b) => b.createdAt - a.createdAt)[0];
   for (const p of lastWithTeam?.lineup ?? []) S.picks[p.playerId] = { role: p.role, number: p.number };
   S.lastColours = matches.filter((m) => m.colours).sort((a, b) => b.createdAt - a.createdAt)[0]?.colours.us ?? null;
-  const open = matches.filter((m) => m.status === 'live').sort((a, b) => b.createdAt - a.createdAt)[0];
   showHome();
+  showVersion();
+}
+
+// Which offline copy this iPad is running, so it can be checked before a match.
+function showVersion() {
+  const foot = $('.side-foot');
+  const sw = navigator.serviceWorker;
+  if (!sw?.controller) { foot.textContent = 'Saved on this iPad · not installed for offline yet'; return; }
+  sw.addEventListener('message', (e) => {
+    if (e.data?.version) foot.textContent = `Saved on this iPad · version ${e.data.version.replace('v-', '').slice(0, 6)}`;
+  });
+  sw.controller.postMessage('VERSION');
 }
 
 // Before throw-in (clock never started, nothing logged) the match details
@@ -1155,8 +1166,12 @@ function renderSheet() {
   } else if (sh.kind === 'half') {
     const c = S.meta.clock;
     const gaps = sortEvents(activeEvents(S.log)).filter((ev) => ev.half === c.half && missingDetails(ev, S.meta.tracked).length);
+    // Forgot to pause at the whistle? The half's length feeds sin-bin times and reports.
+    const ran = Clock.elapsedMs(c, now());
+    const long = ran > Clock.halfLengthMs(c.half) + 8 * 60000;
     d.innerHTML = `<h2>End of ${esc(Clock.halfLabel(c.half))}</h2>
-      ${gaps.length ? `<p>${gaps.length} event${gaps.length > 1 ? 's are' : ' is'} missing details. Tap to fill in, or carry on.</p><div class="ev-list">${gaps.map((ev) => eventLine(ev, nums)).join('')}</div>` : '<p>No missing details. ✓</p>'}
+      ${long ? `<p class="warn">The clock says this half ran ${Clock.formatDuration(ran)}. If it was left running after the whistle, Cancel and use −1 to set it to the real time first.</p>` : ''}
+      ${gaps.length ? `<p>${gaps.length} event${gaps.length > 1 ? 's are' : ' is'} missing details. Tap to fill in, or carry on.</p><div class="ev-list gaps">${gaps.map((ev) => eventLine(ev, nums)).join('')}</div>` : '<p>No missing details. ✓</p>'}
       ${c.half === 1 ? `<div class="export-list"><button class="${S.exportFile?.kind === 'half' ? 'on' : ''}" data-pick-file="half"><b>Half-time report</b><small>PDF for the manager</small></button></div>${S.exportFile ? saveBoxHtml() : ''}` : ''}
       ${flagsHtml([c.half])}
       <label class="toggle inline"><input type="checkbox" id="flipNext" checked><span>Flip ends for the next half</span></label>

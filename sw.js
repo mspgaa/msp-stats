@@ -8,7 +8,7 @@
 // VERSION is a hash of every file below. `npm run sw` recomputes it; the
 // tests fail if you forget, so the iPad can never keep a stale copy.
 
-const VERSION = 'v-60fea0becf83';
+const VERSION = 'v-f6450e5bdad6';
 const CACHE = `msp-stats-${VERSION}`;
 
 // Every file the app needs, relative to this file. Kept in step by a test.
@@ -69,6 +69,8 @@ self.addEventListener('activate', (e) => {
 // The app asks for this only when no match is open.
 self.addEventListener('message', (e) => {
   if (e.data === 'SKIP_WAITING') self.skipWaiting();
+  // The menu shows which version is running, to check before a match.
+  if (e.data === 'VERSION') e.source?.postMessage({ version: VERSION });
 });
 
 // Cache first: the installed version is always what runs, online or not.
