@@ -160,3 +160,63 @@ button.back { background: var(--fill); font-weight: 600; min-height: 38px; paddi
   .side-foot { display: none; }
   .pane { padding: 20px 16px; }
 }
+
+
+/* ================================================================
+   Look v4 "Paper" (JJ, 2026-12-09): v3 still looked "too AI", so:
+   square corners, ruled tables, no icons, tiny square team chips.
+   ================================================================ */
+:root { --bg: #ffffff; --side: #ffffff; --panel: #ffffff; --fill: #f0f0ee; --fill-press: #e2e2df; --line: #e4e4e0; --rule: #141416; --muted: #66666b; }
+*, *::before, *::after { border-radius: 0 !important; corner-shape: round !important; }
+.tdot { width: 8px; height: 8px; box-shadow: 0 0 0 1px rgba(0,0,0,.25); background-size: 100% 100%; }
+.tdot.us { background: linear-gradient(90deg, var(--us1, #d71920) 50%, var(--us2, #fff) 50%); }
+.tdot.them { background: linear-gradient(90deg, var(--them1, #1f4fa8) 50%, var(--them2, #fff) 50%); }
+.score-card .swatch, .swatch { width: 10px; height: 10px; }
+.live-main, .pitch-area { background: var(--bg); }
+svg.i, .chev, .side-foot { display: none !important; }
+body { background: #fff; }
+button, input, select, textarea { box-shadow: none !important; }
+button:active { transform: none; }
+/* Sidebar: a plain ruled list */
+.side { box-shadow: 1px 0 0 var(--line); padding-top: 30px; }
+.brand { padding: 0 0 18px; border-bottom: 2px solid var(--rule); margin-bottom: 14px; }
+.brand b { font-size: 22px; font-weight: 800; letter-spacing: -.02em; }
+.side-new { min-height: 50px; justify-content: flex-start; padding: 0 16px; font-size: 16px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
+.side-nav { gap: 0; margin-top: 18px; border-top: 1px solid var(--line); }
+.side-nav button { min-height: 52px; padding: 0 4px; border-bottom: 1px solid var(--line); font-weight: 600; }
+.side-nav button.on { background: none; box-shadow: inset 4px 0 0 var(--rule) !important; padding-left: 14px; font-weight: 800; }
+/* Pages */
+.pane-head { border-bottom: 2px solid var(--rule); padding-bottom: 12px; margin-bottom: 18px; }
+.pane-head h1, .card h1 { font-weight: 800; }
+.month, .pane h3, .sheet h3, .card h2, .stats-view h3 { color: var(--rule); font-weight: 800; border-bottom: 1px solid var(--rule); padding-bottom: 4px; }
+.group { background: none; margin-bottom: 22px; }
+.group .match-row { padding: 10px 4px; border-top: 0; border-bottom: 1px solid var(--line); min-height: 58px; }
+.res { width: 22px; height: 22px; }
+.resume-bar { background: #fff8e1; box-shadow: inset 4px 0 0 var(--accent) !important; }
+.kpis { gap: 0; border-top: 1px solid var(--line); border-left: 1px solid var(--line); }
+.kpi { background: none; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+#sheet .kpi { background: none; }
+.stats-table, .zone-grid table, .mini-pitch { background: none; }
+.stats-table th, .stats-table td { border-bottom: 1px solid var(--line); }
+.stats-table tr:first-child th { color: var(--rule); border-bottom: 1px solid var(--rule); }
+/* Setup */
+.setup { background: #fff; }
+.card { box-shadow: none; width: min(760px, 100%); }
+.tp-field { background: #f3f6f3; }
+.tp-slot { border-style: dashed; }
+/* Live */
+.topbar { background: #fff; box-shadow: 0 2px 0 var(--rule); }
+.score-card, button.score-card { box-shadow: none !important; border: 1px solid var(--line); }
+.tabs { background: none; padding: 0; gap: 0; border-bottom: 2px solid var(--rule); }
+.tabs button { background: none; min-height: 40px; }
+.tabs button.on { background: var(--rule); color: #fff; }
+.panel { box-shadow: -1px 0 0 var(--line); }
+.squircle { box-shadow: none; }
+.sheet { box-shadow: 0 0 0 1px var(--rule), 0 16px 50px rgba(0,0,0,.25); }
+.export-list button { background: none; border: 1px solid var(--line); }
+.save-box { border-style: solid; }
+
+/* Square plus on New match (JJ, 2026-12-09); other icons stay hidden. */
+.side-new svg.i { display: block !important; width: 18px; height: 18px; stroke-width: 3; stroke-linecap: square; stroke-linejoin: miter; }
+/* A clear line between the top bar and the pitch. */
+.topbar { box-shadow: none; border-bottom: 2px solid var(--rule); }
