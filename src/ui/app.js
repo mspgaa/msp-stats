@@ -8,9 +8,9 @@ import * as Clock from '../clock.js';
 import { matchSummary, formatScore, shotList, oppScore, lastScore, cardState } from '../stats/index.js';
 import { matchResult, seasonSummary } from '../stats/season.js';
 import { eventsToCsv, matchHeader } from '../csv.js';
-import { loadEvents, loadListRecord, loadMatches, loadSquad, saveEvent, saveList, saveMatch, saveSquad } from '../db.js';
+import { deleteMatch, loadEvents, loadListRecord, loadMatches, loadSquad, saveEvent, saveList, saveMatch, saveSquad } from '../db.js';
 import { addToList, isListed, removeFromList, searchList } from '../picklist.js';
-import { PRELOADED_LISTS } from '../preloaded-lists.js';
+import { PRELOADED_LISTS, LATER_SEEDS } from '../preloaded-lists.js';
 import { matchesFromFiles, unzipFiles } from '../import.js';
 import { FORMATION_ROWS, fieldState, buildLineup, lineupEntry, lineupProblems, mergeSquad, parseSquadText, shortName, sortSquad, surnameInitial, normalizePicks, placePlayer, squadToCsv } from '../squad.js';
 import { createPitch } from './pitch-view.js';
@@ -26,6 +26,8 @@ const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const now = () => Date.now();
 const newId = () => `${now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+// Today as YYYY-MM-DD in the iPad's own time zone (toISOString is UTC).
+const localDate = (d = new Date()) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 const blankPending = () => ({ x: null, y: null, player: null, fromFree: false });
 
 const S = {
@@ -90,32 +92,61 @@ async function boot() {
     S.squad = mergeSquad([], parseSquadText(PLACEHOLDER_SQUAD), newId);
     saveSquad(S.squad).catch(() => {});
   }
+  const seeds = await loadListRecord('seeds').catch(() => ({ items: [] }));
+  const seeded = new Set(seeds.items);
   for (const [id, field] of [['opposition', 'opposition'], ['venue', 'venue']]) {
     const rec = await loadListRecord(id).catch(() => ({ items: [], preloaded: true }));
     let items = rec.items;
+    let changed = !rec.preloaded;
     if (!rec.preloaded) {
       for (const name of PRELOADED_LISTS[id]) items = addToList(items, name);
       for (const m of matches) items = addToList(items, m[field]);
-      saveList(id, items).catch(() => {});
     }
+    for (const name of LATER_SEEDS[id] ?? []) {
+      if (seeded.has(`${id}:${name}`)) continue;
+      items = addToList(items, name);
+      seeded.add(`${id}:${name}`);
+      changed = true;
+    }
+    if (changed) saveList(id, items).catch(() => {});
     S.lists[id] = items;
   }
+  if (seeded.size !== seeds.items.length) saveList('seeds', [...seeded]).catch(() => {});
   const lastWithTeam = matches.filter((m) => m.lineup?.length).sort((a, b) => b.createdAt - a.createdAt)[0];
   for (const p of lastWithTeam?.lineup ?? []) S.picks[p.playerId] = { role: p.role, number: p.number };
   S.lastColours = matches.filter((m) => m.colours).sort((a, b) => b.createdAt - a.createdAt)[0]?.colours.us ?? null;
-  showHome();
   showVersion();
+  // If Safari reloaded the page mid-match, go straight back to logging.
+  const live = matches.find((m) => m.status === 'live' && now() - (m.createdAt ?? 0) < CONFIG.AUTO_RESUME_MS);
+  if (live) {
+    S.meta = live;
+    S.log = await loadEvents(live.id).catch(() => []);
+    startLive();
+    banner('Match reopened where you left off.');
+    setTimeout(() => { if ($('#banner').textContent.startsWith('Match reopened')) banner(''); }, 4000);
+    return;
+  }
+  showHome();
 }
 
 // Which offline copy this iPad is running, so it can be checked before a match.
 function showVersion() {
   const foot = $('.side-foot');
   const sw = navigator.serviceWorker;
-  if (!sw?.controller) { foot.textContent = 'Saved on this iPad · not installed for offline yet'; return; }
+  const v = `v${CONFIG.APP_VERSION}`;
+  foot.textContent = `${v} · ${sw?.controller ? 'checking offline copy…' : 'not installed for offline yet'}`;
+  if (!sw?.controller) return;
+  // The short code changes with every update, so it shows the iPad has the latest.
   sw.addEventListener('message', (e) => {
-    if (e.data?.version) foot.textContent = `Saved on this iPad · version ${e.data.version.replace('v-', '').slice(0, 6)}`;
+    if (e.data?.version) foot.textContent = `${v} (${e.data.version.replace('v-', '').slice(0, 6)}) · works offline`;
   });
   sw.controller.postMessage('VERSION');
+}
+
+// The current half has started (clock run or something logged in it).
+function halfUnderway() {
+  const c = S.meta?.clock;
+  return !!c && (c.runningSince != null || c.bankedMs > 0 || activeEvents(S.log).some((e) => e.half === c.half));
 }
 
 // Before throw-in (clock never started, nothing logged) the match details
@@ -136,7 +167,7 @@ function showSetup(editing = null) {
   $('#fVenue').value = editing?.venue ?? '';
   $('#fCam').value = editing?.camera ?? '';
   if (editing) $('#fComp').value = editing.competition;
-  $('#fDate').value = editing?.date ?? new Date().toISOString().slice(0, 10);
+  $('#fDate').value = editing?.date ?? localDate();
   if (editing) {
     S.picks = {};
     for (const p of editing.lineup ?? []) S.picks[p.playerId] = { role: p.role, number: p.number };
@@ -259,53 +290,50 @@ function rememberInList(id, name) {
 
 // Tapping the box shows the whole list with no keyboard (readonly). The
 // keyboard only comes up after "+ New …" is tapped (typing mode).
-const COMBO_NEW = { opposition: 'New team…', venue: 'New venue…' };
+// The box itself never brings up the keyboard (it's readonly): tapping it
+// shows the whole list. New names are typed in a real text box at the top of
+// the list. The person taps that box directly, which is the only way iPad
+// Safari reliably opens the keyboard (focusing it from code often doesn't).
+const COMBO_NEW = { opposition: 'Type a new team', venue: 'Type a new venue' };
 function renderCombo(input) {
   const box = input.nextElementSibling;
   const id = input.dataset.list;
-  const typing = !input.readOnly;
-  const q = typing ? input.value.trim() : '';
-  const hits = searchList(S.lists[id], q);
   const cur = input.value.trim().toLowerCase();
-  const top = typing
-    ? (q && !isListed(S.lists[id], q) ? `<div class="combo-opt add" data-add="${esc(q)}">+ Add “${esc(q)}”</div>` : '')
-    : `<div class="combo-opt add" data-new>+ ${COMBO_NEW[id] || 'New…'}</div>`;
-  const opts = hits.map((x) => `<div class="combo-opt${x.toLowerCase() === cur ? ' on' : ''}" data-pick="${esc(x)}">${esc(x)}</div>`).join('')
-    || (typing ? (q ? '' : '<div class="combo-empty muted">Type a name</div>') : '<div class="combo-empty muted">Nothing saved yet</div>');
-  box.innerHTML = top + opts + `<div class="combo-edit" data-edit-list>Edit this list…</div>`;
+  const opts = searchList(S.lists[id], '').map((x) => `<div class="combo-opt${x.toLowerCase() === cur ? ' on' : ''}" data-pick="${esc(x)}">${esc(x)}</div>`).join('')
+    || '<div class="combo-empty muted">Nothing saved yet</div>';
+  box.innerHTML = `<div class="combo-new"><input type="text" class="combo-new-in" autocomplete="off" autocapitalize="words" enterkeyhint="done" placeholder="${COMBO_NEW[id] || 'Type a new name'}" aria-label="${COMBO_NEW[id] || 'New'}"><button type="button" class="combo-add" data-add-typed>Add</button></div>`
+    + opts + '<div class="combo-edit" data-edit-list>Edit this list…</div>';
   box.hidden = false;
 }
-function lockCombo(input) { input.readOnly = true; input.setAttribute('inputmode', 'none'); }
+const inCombo = (input) => input.parentElement.contains(document.activeElement);
+function closeCombo(input) { input.nextElementSibling.hidden = true; if (document.activeElement && inCombo(input)) document.activeElement.blur(); }
+function addTyped(input) {
+  const name = input.nextElementSibling.querySelector('.combo-new-in')?.value.trim().replace(/\s+/g, ' ');
+  if (!name) return;
+  const known = S.lists[input.dataset.list].find((x) => x.toLowerCase() === name.toLowerCase());
+  if (!known) rememberInList(input.dataset.list, name);
+  input.value = known ?? name;
+  closeCombo(input);
+}
 for (const input of document.querySelectorAll('[data-list]')) {
   const box = input.nextElementSibling;
-  lockCombo(input);
+  input.readOnly = true;
+  input.setAttribute('inputmode', 'none');
   input.addEventListener('focus', () => renderCombo(input));
-  input.addEventListener('input', () => renderCombo(input));
-  input.addEventListener('blur', () => setTimeout(() => { if (document.activeElement !== input) { box.hidden = true; lockCombo(input); } }, 120));
-  input.addEventListener('keydown', (e) => {
-    if (e.key !== 'Enter') return;
-    e.preventDefault();
-    rememberInList(input.dataset.list, input.value.trim());
-    box.hidden = true; input.blur();
-  });
-  // pointerdown + preventDefault keeps focus in the box while picking.
-  box.addEventListener('pointerdown', (e) => { e.preventDefault(); });
-  // click (not pointerdown) so iPad Safari allows the keyboard to open.
+  // Close when focus leaves the whole combo (box or its new-name field).
+  input.parentElement.addEventListener('focusout', () => setTimeout(() => { if (!inCombo(input)) box.hidden = true; }, 150));
+  box.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.matches('.combo-new-in')) { e.preventDefault(); addTyped(input); } });
+  // pointerdown + preventDefault keeps focus while picking, except in the
+  // new-name field, which must take the tap to open the keyboard.
+  box.addEventListener('pointerdown', (e) => { if (!e.target.closest('.combo-new-in')) e.preventDefault(); });
   box.addEventListener('click', (e) => {
     const id = input.dataset.list;
-    if (e.target.closest('[data-edit-list]')) { box.hidden = true; input.blur(); openSheet({ kind: 'list', id }); return; }
-    if (e.target.closest('[data-new]')) {
-      input.readOnly = false; input.setAttribute('inputmode', 'text');
-      input.value = ''; input.blur(); input.focus();
-      renderCombo(input);
-      return;
-    }
-    const opt = e.target.closest('[data-pick],[data-add]');
+    if (e.target.closest('[data-edit-list]')) { closeCombo(input); openSheet({ kind: 'list', id }); return; }
+    if (e.target.closest('[data-add-typed]')) { addTyped(input); return; }
+    const opt = e.target.closest('[data-pick]');
     if (!opt) return;
-    if (opt.dataset.add) rememberInList(id, opt.dataset.add);
-    input.value = opt.dataset.pick ?? opt.dataset.add;
-    box.hidden = true;
-    input.blur();
+    input.value = opt.dataset.pick;
+    closeCombo(input);
   });
 }
 
@@ -357,7 +385,7 @@ function handleSetupChange(t) {
   return true;
 }
 
-$('#setupForm').addEventListener('submit', (e) => {
+$('#setupForm').addEventListener('submit', async (e) => {
   e.preventDefault();
   const tracked = Object.fromEntries(CONFIG.STAT_MODULES.map((m) => {
     const box = $(`[data-module="${m.id}"]`);
@@ -388,6 +416,9 @@ $('#setupForm').addEventListener('submit', (e) => {
     return;
   }
   S.editingSetup = false;
+  // Starting a new match ends any match still in progress (it stays saved).
+  const open = (await savedMatches()).filter((m) => m.status === 'live');
+  for (const m of open) await saveMatch({ ...m, status: 'closed' }).catch(() => {});
   S.meta = {
     id: newId(),
     lineup,
@@ -480,8 +511,8 @@ async function showHome() {
 }
 
 async function startNewFromHome() {
-  const live = (await savedMatches()).find((m) => m.status === 'live');
-  if (live) await saveMatch({ ...live, status: 'closed' }).catch(() => {});
+  // The match in progress is only closed once the new one actually starts
+  // (setup submit), so backing out of setup leaves it resumable.
   showSetup();
   show('setup');
 }
@@ -514,7 +545,7 @@ async function renderMatchList(done) {
   $('#matchList').innerHTML = groups.map((g) => `<h3 class="month">${esc(g.key)}</h3><div class="group">${g.rows.map(({ m, r }) => `
     <button class="match-row" data-past="${esc(m.id)}">
       <span class="res ${r.result}">${r.result}</span>
-      <span class="mr-main"><b>v ${esc(m.opposition || '?')}</b><small>${esc(niceDate(m.date))} · ${esc(m.competition || '')}${m.venue ? ` · ${esc(m.venue)}` : ''}</small></span>
+      <span class="mr-main"><b>v ${esc(m.opposition || '?')}${m.status === 'closed' ? ' <em class="tag">not finished</em>' : ''}</b><small>${esc(niceDate(m.date))} · ${esc(m.competition || '')}${m.venue ? ` · ${esc(m.venue)}` : ''}</small></span>
       <span class="mr-score">${formatScore(r.us)}<small>${formatScore(r.them)}</small></span><span class="chev">›</span></button>`).join('')}</div>`).join('')
     || '<p class="empty muted">No matches saved on this iPad yet. Import backups below.</p>';
   showSavedCount();
@@ -541,7 +572,8 @@ function pastSheetHtml() {
     <h3>Save a file</h3>
     <div class="export-list">${pick('half', 'Half-time report', 'PDF, 1st half')}${pick('full', 'Full-time report', 'PDF, whole match')}${pick('zip', 'Full match data', '.zip for the laptop and backup')}</div>
     ${saveBoxHtml()}
-    <div class="row end"><button data-close>Close</button></div>`;
+    <div class="row end"><button class="danger" data-delete-match>${S.past.armed ? 'Delete for good? Tap again' : 'Delete match'}</button><button data-close>Close</button></div>
+    ${S.past.armed ? `<p class="warn small">Removes this match and all its events from the iPad. ${meta.exportedAt ? 'Your saved .zip copy is not touched.' : 'It was never saved to a file, so it cannot be brought back.'}</p>` : ''}`;
 }
 
 async function showSeason() {
@@ -584,6 +616,11 @@ function handleHomeClick(b) {
   else if (S.sheet?.kind === 'past' && d.pickFile) prepareFile(d.pickFile);
   else if (S.sheet?.kind === 'past' && d.saveFile !== undefined) saveFile();
   else if (S.sheet?.kind === 'past' && d.close !== undefined) { closeSheet(); showMatches(); }
+  else if (S.sheet?.kind === 'past' && d.deleteMatch !== undefined) {
+    if (!S.past.armed) { S.past.armed = true; renderSheet(); return true; }
+    const id = S.past.meta.id;
+    deleteMatch(id).then(() => { closeSheet(); showMatches(); }).catch((err) => banner(`Could not delete: ${err.message}`));
+  }
   else return false;
   return true;
 }
@@ -605,6 +642,7 @@ function logEvent(fields) {
   });
   S.log = appendEvent(S.log, ev);
   S.lastActivity = t;
+  S.undone = null;
   persist(saveEvent(ev));
   S.recent = [...S.recent, { id: ev.id, at: t }].slice(-CONFIG.RECENT_MAX);
   setTimeout(renderRecent, CONFIG.UNDO_WINDOW_MS + 50);
@@ -695,13 +733,21 @@ const tdot = (team) => `<i class="tdot ${team}" aria-hidden="true"></i>`;
 function tabs() {
   const t = [['attack', 'Attack']];
   if (S.meta.tracked.kickouts_ours) t.push(['ours', `${US} KO`]);
-  if (S.meta.tracked.kickouts_theirs) t.push(['theirs', `${esc(them())} KO`]);
+  if (S.meta.tracked.kickouts_theirs) t.push(['theirs', `${esc(themShort())} KO`]);
   return t;
 }
 
 // Team names: always MSP for us, the opposition's name for them.
 const US = CONFIG.TEAM_NAME;
 const them = () => S.meta?.opposition || 'Opposition';
+// Short form for tight spots (tabs, buttons, timeline): long names become
+// initials, e.g. Gerald Griffins -> GG, Newcastle West -> NW.
+function themShort() {
+  const name = them();
+  if (name.length <= CONFIG.SHORT_NAME_MAX) return name;
+  const words = name.split(/[\s/-]+/).map((w) => w.replace(/[^\p{L}]/gu, '')).filter(Boolean);
+  return words.length > 1 ? words.slice(0, 3).map((w) => w[0].toUpperCase()).join('') : name.slice(0, CONFIG.SHORT_NAME_MAX);
+}
 const names = () => ({ us: US, them: them() });
 
 const pct = (r) => (r.pct == null ? '–' : `${r.pct}%`);
@@ -719,15 +765,24 @@ function playerChips(selected, attr = 'data-player') {
   const { starters, max } = CONFIG.PLAYER_NUMBERS;
   const upTo = S.showSubs ? max : starters;
   const chips = [];
-  for (let n = 1; n <= upTo; n++) chips.push(`<button class="chip ${selected === n ? 'on' : ''}" ${attr}="${n}">${n}</button>`);
+  for (let n = 1; n <= upTo; n++) chips.push(`<button class="chip ${selected === n ? 'on' : ''}" ${attr}="${n}">${n}${cardMarks('ours', n)}</button>`);
   return `<div class="chips">${chips.join('')}<button class="chip more" data-subs>${S.showSubs ? 'Less' : 'Subs'}</button></div>`;
 }
 
 const nameTag = (p) => {
   const nm = surnameInitial(p.name);
   // Long names get a smaller size so they fit beside the number tag.
-  return `<small>${p.number}</small><span class="nm${nm.length > 10 ? ' long' : ''}">${esc(nm)}</span>`;
+  return `<small>${p.number}</small><span class="nm${nm.length > 10 ? ' long' : ''}">${esc(nm)}</span>${cardMarks('ours', p.number, p.playerId)}`;
 };
+
+// Little card shapes (yellow / black / red) on a player's button once carded
+// (JJ, 2026-12-09). Ours match by squad id when known, theirs by shirt number.
+function cardMarks(team, number, playerId = null) {
+  if (!S.meta) return '';
+  const cards = sortEvents(activeEvents(S.log)).filter((ev) => ev.type === 'card' && ev.team === team
+    && (team === 'ours' && playerId ? ev.playerId === playerId : ev.player === number));
+  return cards.length ? `<span class="cmarks" aria-label="${cards.map((c) => c.outcome).join(', ')} card">${cards.map((c) => `<i class="cm ${c.outcome}"></i>`).join('')}</span>` : '';
+}
 
 // The 15 on the pitch, laid out like the team sheet. Subs are swapped in here.
 function fieldChips(selected) {
@@ -737,7 +792,7 @@ function fieldChips(selected) {
     // No team picked: plain shirt numbers.
     const cs = cardsNow().ours;
     const mark = (n) => (cs.off.some((e) => e.player === n) ? 'sentoff' : cs.binned.some((b) => b.ev.player === n) ? 'binned' : '');
-    const num = (n) => `<button class="chip ${mark(n)} ${selected === n ? 'on' : ''}" data-player="${n}">${n}</button>`;
+    const num = (n) => `<button class="chip ${mark(n)} ${selected === n ? 'on' : ''}" data-player="${n}">${n}${cardMarks('ours', n)}</button>`;
     let html = `<div class="formation">${FORMATION_ROWS.map((r) => row(r.map(num))).join('')}</div>`;
     if (S.showSubs) {
       const extra = [];
@@ -785,8 +840,8 @@ function kickoutButtons(attr = 'data-ko') {
     <div class="outs two">
       <button class="out score" ${attr}="1-clean">${tdot('us')}${US} won clean</button>
       <button class="out score" ${attr}="1-break">${tdot('us')}${US} won break</button>
-      <button class="out miss" ${attr}="0-clean">${tdot('them')}${esc(them())} won clean</button>
-      <button class="out miss" ${attr}="0-break">${tdot('them')}${esc(them())} won break</button>
+      <button class="out miss" ${attr}="0-clean">${tdot('them')}${esc(themShort())} won clean</button>
+      <button class="out miss" ${attr}="0-break">${tdot('them')}${esc(themShort())} won break</button>
     </div>
     <div class="outs one"><button class="out out-play" ${attr}="0-out">✕ Out of play</button></div>`;
 }
@@ -798,14 +853,16 @@ function cardColourButtons(selected, attr) {
 // Our players on the pitch now (or plain numbers with no team list).
 function onFieldChips(selected) {
   const lineup = S.meta?.lineup ?? [];
-  if (!lineup.length) return oppNumberChips(selected, 'data-card-player');
+  if (!lineup.length) return oppNumberChips(selected, 'data-card-player', 'ours');
   const { slots } = fieldState(lineup, S.log);
   return `<div class="chips named">${slots.filter(Boolean).map((p) => `<button class="chip named ${selected === p.number ? 'on' : ''}" data-card-player="${p.number}">${nameTag(p)}</button>`).join('')}</div>`;
 }
 
-function oppNumberChips(selected, attr) {
+// Shirt-number buttons. The opposition's go 1 to 23 (JJ, 2026-12-09).
+function oppNumberChips(selected, attr, team = 'theirs') {
   const chips = [];
-  for (let n = 1; n <= CONFIG.PLAYER_NUMBERS.max; n++) chips.push(`<button class="chip ${selected === n ? 'on' : ''}" ${attr}="${n}">${n}</button>`);
+  const max = team === 'theirs' ? CONFIG.OPP_NUMBERS_MAX : CONFIG.PLAYER_NUMBERS.max;
+  for (let n = 1; n <= max; n++) chips.push(`<button class="chip ${selected === n ? 'on' : ''}" ${attr}="${n}">${n}${cardMarks(team, n)}</button>`);
   return `<div class="chips">${chips.join('')}</div>`;
 }
 
@@ -866,6 +923,20 @@ function render() {
   S.binKey = '';
   renderSinBin();
   if (S.sheet && $('#sheet').open) renderSheet();
+  fitNames($('#panelBody'));
+}
+
+// Shrink any player name that doesn't fit its button (long surnames, narrow
+// bench buttons) instead of cutting it off with "...".
+function fitNames(root) {
+  for (const el of root?.querySelectorAll('.chip.named .nm') ?? []) {
+    if (el.scrollWidth <= el.clientWidth + 0.5) continue;
+    let size = parseFloat(getComputedStyle(el).fontSize);
+    while (el.scrollWidth > el.clientWidth + 0.5 && size > 10) {
+      size -= 0.5;
+      el.style.setProperty('font-size', `${size}px`, 'important');
+    }
+  }
 }
 
 // ---------- second screen: quick stats ----------
@@ -994,12 +1065,24 @@ function setView(view) {
   }, { passive: true });
 }
 
+// What the clock would show after a nudge (played time never goes below 0).
+function clockAfter(ms) {
+  const c = S.meta.clock;
+  return `makes it ${Clock.formatCountdown(Math.max(0, Clock.elapsedMs(c, now()) + ms), c.half)}`;
+}
+
 function renderClock() {
   const c = S.meta.clock;
   $('#halfLabel').textContent = Clock.halfLabel(c.half);
   const left = Clock.halfLengthMs(c.half) - Clock.elapsedMs(c, now());
   $('#clockTime').textContent = Clock.formatCountdown(Clock.elapsedMs(c, now()), c.half);
   $('#clockTime').classList.toggle('over', left < 0);
+  const sheetClock = $('#sheetClock');
+  if (sheetClock) {
+    sheetClock.textContent = $('#clockTime').textContent;
+    sheetClock.classList.toggle('over', left < 0);
+    for (const el of document.querySelectorAll('[data-preview]')) el.textContent = clockAfter(Number(el.dataset.preview));
+  }
   $('#clockToggle').textContent = Clock.isRunning(c) ? 'Pause' : 'Start';
   $('#clockToggle').classList.toggle('primary', !Clock.isRunning(c));
   if (Clock.isRunning(c)) $('#clockToggle').classList.remove('nudge');
@@ -1049,6 +1132,10 @@ function lastLabel(ev) {
   }
   if (ev.type === 'kickout') return { min, text: `${ev.team === 'ours' ? US : them()} kickout · ${kickoutWeWon(ev) ? `${US} won` : `${them()} won`}`, cls: kickoutWeWon(ev) ? 'score' : 'miss' };
   if (ev.type === 'opp_score') return { min, text: `${them()} ${def.label}${ev.delta > 0 ? '' : ' removed'}`, cls: 'neutral' };
+  const nm = (n) => { const p = lineupEntry(S.meta?.lineup, n); return p ? surnameInitial(p.name) : `#${n}`; };
+  if (ev.type === 'sub') return { min, text: `${nm(ev.player)} on for ${nm(ev.offPlayer)}${ev.outcome === 'blood' ? ' (blood)' : ''}`, cls: 'neutral' };
+  if (ev.type === 'card') return { min, text: `${def.label}: ${ev.team === 'ours' ? (ev.player != null ? nm(ev.player) : US) : `${them()}${ev.player != null ? ` #${ev.player}` : ''}`}`, cls: 'neutral' };
+  if (ev.type === 'turnover') return { min, text: `${ev.player != null ? nm(ev.player) : US} · ${def.label}`, cls: ev.outcome === 'won' ? 'score' : 'miss' };
   return { min, text: shortLabel(ev), cls: 'neutral' };
 }
 
@@ -1062,7 +1149,13 @@ function renderStrip() {
   const last = lastActive(S.log);
   const fresh = last && S.recent.find((r) => r.id === last.id);
   let box = '<div class="last empty"><span class="bar"></span><span class="tx"><b>Nothing logged yet</b><small>The last event shows here</small></span></div>';
-  if (last) {
+  const undone = S.undone && t - S.undone.at < CONFIG.REDO_WINDOW_MS ? byId(S.undone.id) : null;
+  if (undone?.deleted) {
+    // Just undone: say what went, with a way to put it back.
+    const l = lastLabel(undone);
+    box = `<div class="last undone"><span class="bar"></span><span class="tx"><b>Undone: ${esc(l.min)} ${esc(l.text)}</b><small>Tap Redo to put it back</small></span>
+      <button class="un" id="stripRedo">Redo</button></div>`;
+  } else if (last) {
     const l = lastLabel(last);
     const run = fresh ? `<span class="run" style="--dur:${CONFIG.UNDO_WINDOW_MS}ms;--delay:${fresh.at - t}ms"></span>` : '';
     box = `<div class="last ${l.cls}"><button class="tap" data-recent="${last.id}"><span class="bar"></span><span class="tx"><b>${esc(l.min)} ${esc(l.text)}</b><small>Tap to fix</small></span></button>
@@ -1076,7 +1169,7 @@ function renderStrip() {
   const ticks = [];
   for (let m = 0; m * 60000 <= len; m += step) ticks.push(`<span class="tk" style="left:${X(m * 60000)}"><b>${m}'</b></span>`);
   const nowMs = Clock.elapsedMs(c, t);
-  el.innerHTML = `${box}<div class="tl"><span class="lab us">${esc(US)}</span><span class="lab them">${esc(them())}</span>
+  el.innerHTML = `${box}<div class="tl"><span class="lab us">${esc(US)}</span><span class="lab them">${esc(themShort())}</span>
     <div class="track"><span class="played" style="width:${X(nowMs)}"></span><span class="axis"></span>${ticks.join('')}${marks}<span class="now" style="left:${X(nowMs)}"></span></div></div>`;
 }
 setInterval(() => { if (!$('#live').hidden) renderStrip(); }, 5000);
@@ -1129,6 +1222,11 @@ function flagsHtml(halves) {
 }
 
 function renderSheet() {
+  renderSheetBody();
+  fitNames($('#sheet'));
+}
+
+function renderSheetBody() {
   const d = $('#sheet');
   const sh = S.sheet;
   const nums = attackNumbers(S.log);
@@ -1170,7 +1268,7 @@ function renderSheet() {
     const ran = Clock.elapsedMs(c, now());
     const long = ran > Clock.halfLengthMs(c.half) + 8 * 60000;
     d.innerHTML = `<h2>End of ${esc(Clock.halfLabel(c.half))}</h2>
-      ${long ? `<p class="warn">The clock says this half ran ${Clock.formatDuration(ran)}. If it was left running after the whistle, Cancel and use −1 to set it to the real time first.</p>` : ''}
+      ${long ? `<p class="warn">The clock says this half ran ${Clock.formatDuration(ran)}. If it was left running after the whistle, Cancel, then tap the clock time to set it right first.</p>` : ''}
       ${gaps.length ? `<p>${gaps.length} event${gaps.length > 1 ? 's are' : ' is'} missing details. Tap to fill in, or carry on.</p><div class="ev-list gaps">${gaps.map((ev) => eventLine(ev, nums)).join('')}</div>` : '<p>No missing details. ✓</p>'}
       ${c.half === 1 ? `<div class="export-list"><button class="${S.exportFile?.kind === 'half' ? 'on' : ''}" data-pick-file="half"><b>Half-time report</b><small>PDF for the manager</small></button></div>${S.exportFile ? saveBoxHtml() : ''}` : ''}
       ${flagsHtml([c.half])}
@@ -1179,7 +1277,7 @@ function renderSheet() {
   } else if (sh.kind === 'card') {
     const ready = sh.colour && (sh.team === 'theirs' || sh.player != null);
     d.innerHTML = `<h2>Card</h2>
-      <div class="seg"><button data-card-team="ours" class="${sh.team === 'ours' ? 'on' : ''}">${tdot('us')}${US}</button><button data-card-team="theirs" class="${sh.team === 'theirs' ? 'on' : ''}">${tdot('them')}${esc(them())}</button></div>
+      <div class="seg"><button data-card-team="ours" class="${sh.team === 'ours' ? 'on' : ''}">${tdot('us')}${US}</button><button data-card-team="theirs" class="${sh.team === 'theirs' ? 'on' : ''}">${tdot('them')}${esc(themShort())}</button></div>
       ${cardColourButtons(sh.colour, 'data-card-colour')}
       <h3>${sh.team === 'ours' ? 'Who?' : 'Who? (optional)'}</h3>
       ${sh.team === 'ours' ? onFieldChips(sh.player) : oppNumberChips(sh.player, 'data-card-player')}
@@ -1216,7 +1314,7 @@ function renderSheet() {
   } else if (sh.kind === 'scorer') {
     const ev = byId(sh.id);
     const lineup = S.meta?.lineup ?? [];
-    const chip = (n, p) => `<button class="chip ${p ? 'named' : ''}" data-scorer="${n}">${p ? nameTag(p) : n}</button>`;
+    const chip = (n, p) => `<button class="chip ${p ? 'named' : ''}" data-scorer="${n}">${p ? nameTag(p) : `${n}${cardMarks('ours', n)}`}</button>`;
     const slots = lineup.length ? fieldState(lineup, S.log).slots : null;
     const rows = FORMATION_ROWS.map((r) => `<div class="frow">${r.map((i) => (slots ? (slots[i - 1] ? chip(slots[i - 1].number, slots[i - 1]) : '<span class="chip empty"></span>') : chip(i))).join('')}</div>`).join('');
     const def = outcomeDef(ev.type, ev.outcome);
@@ -1236,6 +1334,18 @@ function renderSheet() {
       <div class="row end"><button class="primary" data-close>Done</button></div>`;
   } else if (sh.kind === 'past') {
     d.innerHTML = pastSheetHtml();
+  } else if (sh.kind === 'clock') {
+    const c = S.meta.clock;
+    // Labels follow the countdown on screen; each button shows what the clock will read.
+    const adj = (ms, label) => `<button data-nudge="${ms}"><b>${label}</b><small data-preview="${ms}">${clockAfter(ms)}</small></button>`;
+    d.innerHTML = `<h2>Adjust the clock</h2>
+      <p class="muted">Match it to the referee. ${Clock.isRunning(c) ? 'The clock keeps running while you adjust.' : 'The clock is stopped.'}</p>
+      <div class="clock-adjust">
+        ${adj(60000, '−1 min')}${adj(10000, '−10 s')}
+        <div class="now"><small>${esc(Clock.halfLabel(c.half))}</small><b id="sheetClock">${Clock.formatCountdown(Clock.elapsedMs(c, now()), c.half)}</b></div>
+        ${adj(-10000, '+10 s')}${adj(-60000, '+1 min')}
+      </div>
+      <div class="row end"><button class="primary" data-close>Done</button></div>`;
   } else if (sh.kind === 'export') {
     const pick = (kind, title, sub) => `<button class="${S.exportFile?.kind === kind ? 'on' : ''}" data-pick-file="${kind}"><b>${title}</b><small>${sub}</small></button>`;
     d.innerHTML = `<h2>Export</h2>
@@ -1248,7 +1358,7 @@ function renderSheet() {
       ${saveBoxHtml()}
       ${flagsHtml(statsHalves())}
       <p class="muted">${S.meta.exportedAt ? `Match data last saved ${new Date(S.meta.exportedAt).toLocaleTimeString()}.` : 'Match data not saved yet.'}</p>
-      <div class="row end"><button data-close>Close</button></div>`;
+      <div class="row end"><button class="push-left" data-to-menu>Main menu (match stays open)</button><button data-close>Close</button></div>`;
   }
 }
 
@@ -1380,6 +1490,8 @@ async function fallbackDownload(f) {
 }
 
 // ---------- one click handler for the whole app ----------
+let lastLogTap = { key: '', at: 0 };
+let flipArmed = 0;
 document.addEventListener('click', (e) => {
   const b = e.target.closest('button');
   if (!b) return;
@@ -1392,6 +1504,12 @@ document.addEventListener('click', (e) => {
   // Nothing is logged while the clock is stopped (corrections to their score are fine).
   const logs = d.attack || d.to || d.ko || (d.opp && Number(d.delta) > 0) || (d.fieldPlayer && S.subMode?.onId) || d.cardLog !== undefined;
   if (logs && !Clock.isRunning(S.meta.clock)) { clockReminder(); return; }
+  // A double tap on a logging button must not log twice (found in testing).
+  if (logs) {
+    const key = `${b.id}|${JSON.stringify(d)}`;
+    if (key === lastLogTap.key && now() - lastLogTap.at < CONFIG.DOUBLE_TAP_MS) return;
+    lastLogTap = { key, at: now() };
+  }
 
   if (d.mode) { S.mode = d.mode; S.pending = blankPending(); render(); }
   else if (d.subs !== undefined) { S.showSubs = !S.showSubs; render(); if (S.sheet) renderSheet(); }
@@ -1449,16 +1567,41 @@ document.addEventListener('click', (e) => {
     if (delta < 0 && (d.opp === 'goal' ? s.goals : s.points) < 1) return;
     if (inSheet) closeSheet();
     logEvent({ type: 'opp_score', outcome: d.opp, delta });
-  } else if (b.id === 'undo' || b.id === 'stripUndo') { const last = lastActive(S.log); if (last) removeEvent(last.id); }
+  } else if (b.id === 'undo' || b.id === 'stripUndo') {
+    const last = lastActive(S.log);
+    if (last) { S.undone = { id: last.id, at: now() }; removeEvent(last.id); setTimeout(renderStrip, CONFIG.REDO_WINDOW_MS + 50); }
+  } else if (b.id === 'stripRedo') {
+    const id = S.undone?.id;
+    S.undone = null;
+    if (id && byId(id)?.deleted) patchEvent(id, { deleted: false });
+  }
   else if (b.id === 'clockToggle') {
     const c = S.meta.clock;
     S.meta = { ...S.meta, clock: Clock.isRunning(c) ? Clock.stop(c, now()) : Clock.start(c, now()) };
     S.lastActivity = now();
+    // Restarting a half whose time is up: usually the next half should have been started.
+    if (Clock.isRunning(S.meta.clock) && Clock.elapsedMs(c, now()) >= Clock.halfLengthMs(c.half) && c.half < Clock.HALVES.length) {
+      banner(`${Clock.halfLabel(c.half)} time is up. New half? Pause and tap Next half first.`);
+      setTimeout(() => banner(''), 6000);
+    }
     saveMeta(); renderClock();
   } else if (d.nudge) { S.meta = { ...S.meta, clock: Clock.nudge(S.meta.clock, Number(d.nudge), now()) }; saveMeta(); renderClock(); }
   else if (b.id === 'nextHalf') openSheet({ kind: 'half' });
+  else if (b.id === 'clockAdjust') openSheet({ kind: 'clock' });
   else if (b.id === 'viewToggle') setView($('#statsView').hidden ? 'stats' : 'log');
-  else if (b.id === 'flip') { S.meta = { ...S.meta, dir: S.meta.dir === 'right' ? 'left' : 'right' }; saveMeta(); render(); }
+  else if (b.id === 'flip') {
+    // Mid-half a flip sends every later shot to the wrong end, so it takes two taps.
+    if (halfUnderway() && now() - flipArmed > 4000) {
+      flipArmed = now();
+      b.textContent = 'Flip? Tap again';
+      b.classList.add('armed');
+      setTimeout(() => { b.textContent = 'Flip ends'; b.classList.remove('armed'); }, 4000);
+      return;
+    }
+    flipArmed = 0;
+    b.textContent = 'Flip ends'; b.classList.remove('armed');
+    S.meta = { ...S.meta, dir: S.meta.dir === 'right' ? 'left' : 'right' }; saveMeta(); render();
+  }
   else if (b.id === 'openEvents') openSheet({ kind: 'events' });
   else if (b.id === 'openExport') openSheet({ kind: 'export' });
   else if (b.id === 'editMatch' && notStarted()) showSetup(S.meta);
@@ -1491,6 +1634,7 @@ document.addEventListener('click', (e) => {
   } else if (d.scorerCancel !== undefined && S.sheet?.kind === 'scorer') { const id = S.sheet.id; closeSheet(); if (byId(id)) removeEvent(id);
   } else if (d.pickFile) { prepareFile(d.pickFile);
   } else if (d.saveFile !== undefined) { saveFile(); }
+  else if (d.toMenu !== undefined) { closeSheet(); showHome(); }
   else if (d.endMatch !== undefined) {
     if (!S.meta.exportedAt && !b.dataset.armed) { b.dataset.armed = '1'; b.textContent = 'Not exported. Tap again to end'; return; }
     S.meta = { ...S.meta, status: 'finished', clock: Clock.endMatch(Clock.stop(S.meta.clock, now())) };

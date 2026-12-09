@@ -10,7 +10,7 @@ import { menAt } from './stats/cards.js';
 import { eventUnreliable } from './flags.js';
 
 export const CSV_COLUMNS = [
-  'data_format_version', 'match_id', 'event_id', 'logger_id', 'seq', 'half', 'match_time_s', 'match_minute',
+  'data_format_version', 'app_version', 'match_id', 'event_id', 'logger_id', 'seq', 'half', 'match_time_s', 'match_minute',
   'event_type', 'outcome', 'team', 'player', 'player_id', 'player_name', 'player_off', 'player_off_id', 'x', 'y', 'attack_no', 'from_free',
   'ko_zone_depth', 'ko_zone_width', 'delta', 'deleted', 'edited', 'men_us', 'men_them', 'unreliable',
 ];
@@ -35,7 +35,7 @@ export function eventsToCsv(log, cfg = CONFIG, lineup = [], played = {}, unrelia
     const zone = ev.type === 'kickout' ? kickoutZone(ev.x, ev.y, ev.team, cfg) : null;
     const men = menAt(log, ev, played, cfg);
     return [
-      cfg.DATA_FORMAT_VERSION, ev.matchId, ev.id, ev.loggerId, ev.seq, ev.half,
+      cfg.DATA_FORMAT_VERSION, cfg.APP_VERSION, ev.matchId, ev.id, ev.loggerId, ev.seq, ev.half,
       Math.round(ev.timeMs / 1000), matchMinute(ev.timeMs),
       ev.type, ev.outcome, ev.team, ev.player, ev.playerId, names.get(ev.playerId) ?? null, ev.offPlayer, ev.offPlayerId, round1(ev.x), round1(ev.y),
       nums.get(ev.id) ?? null, ev.type === 'attack' ? (ev.fromFree ? 1 : 0) : null,
@@ -50,6 +50,7 @@ export function eventsToCsv(log, cfg = CONFIG, lineup = [], played = {}, unrelia
 export function matchHeader(meta, cfg = CONFIG) {
   return {
     data_format_version: cfg.DATA_FORMAT_VERSION,
+    app_version: cfg.APP_VERSION,
     match_id: meta.id,
     opposition: meta.opposition,
     date: meta.date,

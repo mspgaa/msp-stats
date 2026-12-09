@@ -145,7 +145,7 @@ function footer(k, R, line) {
   k.font(7.5); k.ink(INK);
   k.text(line, M, PH - 4.5);
   k.ink(MUTED);
-  k.text(`MSP Stats  ·  ${new Date().toLocaleString('en-IE', { dateStyle: 'medium', timeStyle: 'short' })}`, PW - M, PH - 4.5, { align: 'right' });
+  k.text(`MSP Stats v${CONFIG.APP_VERSION}  ·  ${new Date().toLocaleString('en-IE', { dateStyle: 'medium', timeStyle: 'short' })}`, PW - M, PH - 4.5, { align: 'right' });
 }
 
 // ---------- pitch drawing (vertical, kicker's / our goal at the bottom) ----------
@@ -472,6 +472,7 @@ function pageHalves(k, R, scope, halves, cfg) {
   // Big scores
   a = panel(k, 199, 30, 88, 88, 'Goals and 2-pointers');
   if (!mo.big.length) { k.font(8.5); k.ink(MUTED); k.text('None yet.', a.x, a.y + 4); }
+  if (mo.big.length > 11) { k.font(7); k.ink(MUTED); k.text(`+${mo.big.length - 11} more`, a.x, a.y + 11 * 6.6 + 2); }
   mo.big.slice(0, 11).forEach((b, i) => {
     const yy = a.y + i * 6.6;
     const c = b.team === 'us' ? cUs : cThem;
@@ -487,6 +488,7 @@ function pageHalves(k, R, scope, halves, cfg) {
   // Subs
   a = panel(k, 199, 122, 88, 73, 'Substitutions');
   if (!R.subs.length) { k.font(8.5); k.ink(MUTED); k.text('None.', a.x, a.y + 4); }
+  if (R.subs.length > 10) { k.font(7); k.ink(MUTED); k.text(`+${R.subs.length - 10} more`, a.x, a.y + 10 * 6 + 2); }
   R.subs.slice(0, 10).forEach((s, i) => { k.font(8); k.ink(INK); k.text(k.fit(s.replace("'  ", "'   "), a.w), a.x, a.y + 3.5 + i * 6); });
 
   const byHalf = halves.map((h) => { const c = R.cols.find((x) => x.label === halfLabel(h)); return `${halfLabel(h)} ${formatScore(c.sum.score.us)} v ${formatScore(c.sum.score.them)}`; });

@@ -6,7 +6,11 @@ export const CONFIG = Object.freeze({
   // so the laptop script knows how to read older match files.
   // v2: added player_id, player_name, player_off, player_off_id columns
   // v3: card events; men_us, men_them (players on the pitch); unreliable ("not confident" flag)
-  DATA_FORMAT_VERSION: 3,
+  // v4: app_version column
+  DATA_FORMAT_VERSION: 4,
+
+  // The app's own version, shown on the menu and written into every match file.
+  APP_VERSION: '1.1 alpha',
 
   // Our team's name, shown everywhere instead of "us".
   TEAM_NAME: 'MSP',
@@ -42,6 +46,14 @@ export const CONFIG = Object.freeze({
 
   // Recent-event squircles: how long the undo/edit window lasts.
   UNDO_WINDOW_MS: 5000,
+  // After Undo, how long the Redo button stays.
+  REDO_WINDOW_MS: 8000,
+  // Two taps on the same logging button within this time log once.
+  DOUBLE_TAP_MS: 700,
+  // Opposition names longer than this show as initials on tabs and buttons.
+  SHORT_NAME_MAX: 10,
+  // On reload, reopen a match in progress started within this time (4 h).
+  AUTO_RESUME_MS: 4 * 60 * 60 * 1000,
 
   // "Still logging?" nudge when the clock runs and nothing is logged for this long.
   IDLE_PROMPT_MIN: 5,
@@ -49,6 +61,8 @@ export const CONFIG = Object.freeze({
 
   // Player number buttons
   PLAYER_NUMBERS: Object.freeze({ starters: 15, max: 30 }),
+  // Opposition shirt numbers offered (e.g. for cards).
+  OPP_NUMBERS_MAX: 23,
 
   // Stat modules, matching the pre-match toggles.
   // locked: always on. default: starting value of the toggle.

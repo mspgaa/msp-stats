@@ -4,10 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="MSP Stats">
   <meta name="mobile-web-app-capable" content="yes">
-  <meta name="theme-color" content="#1d1d20">
+  <meta name="theme-color" content="#ffffff">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <title>MSP Stats</title>
@@ -98,10 +98,8 @@
     <header class="topbar">
       <div class="clock">
         <span id="halfLabel" class="half"></span>
-        <span id="clockTime" class="time"></span>
+        <button id="clockAdjust" class="time-btn" aria-label="Adjust the clock"><span id="clockTime" class="time"></span><small>adjust</small></button>
         <button id="clockToggle" class="small"></button>
-        <button class="small" data-nudge="-60000" aria-label="Minus one minute">−1</button>
-        <button class="small" data-nudge="60000" aria-label="Plus one minute">+1</button>
         <button id="nextHalf" class="small">Next half</button>
       </div>
       <div class="scores">
@@ -120,7 +118,6 @@
       <div class="tools">
         <button id="editMatch" class="small" hidden>Edit match</button>
         <button id="viewToggle" class="small view-toggle">Stats</button>
-        <button id="flip" class="small">Flip ends</button>
         <button id="openEvents" class="small">Events</button>
         <button id="openExport" class="small">Export</button>
       </div>
@@ -128,7 +125,7 @@
 
     <main class="live-main">
       <section class="pitch-area">
-        <div id="dirLabel" class="dir-label"></div>
+        <div class="dir-row"><div id="dirLabel" class="dir-label"></div><button id="flip" class="small">Flip ends</button></div>
         <div id="pitch" class="pitch-wrap"></div>
         <div id="recent" class="recent" aria-live="polite"></div>
         <div id="sinbin" class="sinbin" aria-live="polite"></div>
