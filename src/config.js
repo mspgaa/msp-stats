@@ -50,6 +50,8 @@ export const CONFIG = Object.freeze({
   REDO_WINDOW_MS: 8000,
   // Two taps on the same logging button within this time log once.
   DOUBLE_TAP_MS: 700,
+  // On reload, reopen a match in progress started within this time (4 h).
+  AUTO_RESUME_MS: 4 * 60 * 60 * 1000,
 
   // "Still logging?" nudge when the clock runs and nothing is logged for this long.
   IDLE_PROMPT_MIN: 5,

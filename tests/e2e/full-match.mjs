@@ -99,8 +99,9 @@ await at(27); await toEv('lost', 5);
 await at(30); await card('theirs', 'yellow', 7);
 await at(31);
 // Reload mid-half: everything and the clock must come back.
-await page.reload(); await page.waitForSelector('#home:not([hidden])');
-await click(page, '#resumeYes'); await page.waitForSelector('#live:not([hidden])');
+// A reload mid-match goes straight back to the live screen (auto-resume).
+await page.reload(); await page.waitForSelector('#live:not([hidden])');
+check('auto-resume banner', (await page.locator('#banner').textContent()).startsWith('Match reopened'), true);
 check('clock after reload', await page.locator('#clockTime').textContent(), '4:00');
 check('score after reload', await page.locator('#scoreUs').textContent(), '1-06 (9)');
 await at(33); await shotEv(14, 'point', 40, 125);

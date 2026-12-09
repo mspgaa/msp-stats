@@ -115,8 +115,18 @@ async function boot() {
   const lastWithTeam = matches.filter((m) => m.lineup?.length).sort((a, b) => b.createdAt - a.createdAt)[0];
   for (const p of lastWithTeam?.lineup ?? []) S.picks[p.playerId] = { role: p.role, number: p.number };
   S.lastColours = matches.filter((m) => m.colours).sort((a, b) => b.createdAt - a.createdAt)[0]?.colours.us ?? null;
-  showHome();
   showVersion();
+  // If Safari reloaded the page mid-match, go straight back to logging.
+  const live = matches.find((m) => m.status === 'live' && now() - (m.createdAt ?? 0) < CONFIG.AUTO_RESUME_MS);
+  if (live) {
+    S.meta = live;
+    S.log = await loadEvents(live.id).catch(() => []);
+    startLive();
+    banner('Match reopened where you left off.');
+    setTimeout(() => { if ($('#banner').textContent.startsWith('Match reopened')) banner(''); }, 4000);
+    return;
+  }
+  showHome();
 }
 
 // Which offline copy this iPad is running, so it can be checked before a match.
@@ -375,7 +385,7 @@ function handleSetupChange(t) {
   return true;
 }
 
-$('#setupForm').addEventListener('submit', (e) => {
+$('#setupForm').addEventListener('submit', async (e) => {
   e.preventDefault();
   const tracked = Object.fromEntries(CONFIG.STAT_MODULES.map((m) => {
     const box = $(`[data-module="${m.id}"]`);
@@ -406,6 +416,9 @@ $('#setupForm').addEventListener('submit', (e) => {
     return;
   }
   S.editingSetup = false;
+  // Starting a new match ends any match still in progress (it stays saved).
+  const open = (await savedMatches()).filter((m) => m.status === 'live');
+  for (const m of open) await saveMatch({ ...m, status: 'closed' }).catch(() => {});
   S.meta = {
     id: newId(),
     lineup,
@@ -498,8 +511,8 @@ async function showHome() {
 }
 
 async function startNewFromHome() {
-  const live = (await savedMatches()).find((m) => m.status === 'live');
-  if (live) await saveMatch({ ...live, status: 'closed' }).catch(() => {});
+  // The match in progress is only closed once the new one actually starts
+  // (setup submit), so backing out of setup leaves it resumable.
   showSetup();
   show('setup');
 }
@@ -1294,7 +1307,7 @@ function renderSheet() {
       ${saveBoxHtml()}
       ${flagsHtml(statsHalves())}
       <p class="muted">${S.meta.exportedAt ? `Match data last saved ${new Date(S.meta.exportedAt).toLocaleTimeString()}.` : 'Match data not saved yet.'}</p>
-      <div class="row end"><button data-close>Close</button></div>`;
+      <div class="row end"><button class="push-left" data-to-menu>Main menu (match stays open)</button><button data-close>Close</button></div>`;
   }
 }
 
@@ -1569,6 +1582,7 @@ document.addEventListener('click', (e) => {
   } else if (d.scorerCancel !== undefined && S.sheet?.kind === 'scorer') { const id = S.sheet.id; closeSheet(); if (byId(id)) removeEvent(id);
   } else if (d.pickFile) { prepareFile(d.pickFile);
   } else if (d.saveFile !== undefined) { saveFile(); }
+  else if (d.toMenu !== undefined) { closeSheet(); showHome(); }
   else if (d.endMatch !== undefined) {
     if (!S.meta.exportedAt && !b.dataset.armed) { b.dataset.armed = '1'; b.textContent = 'Not exported. Tap again to end'; return; }
     S.meta = { ...S.meta, status: 'finished', clock: Clock.endMatch(Clock.stop(S.meta.clock, now())) };
