@@ -398,3 +398,8 @@ input::placeholder { color: #9a9a9f; font-weight: 400; }
 .combo-opt { min-height: 46px; }
 .combo-opt.on { font-weight: 700; background: #f3f3f0; }
 .combo-opt.on::after { content: ""; width: 8px; height: 8px; background: var(--ink); }
+
+/* Long outcome label on two lines (it was cut off at 1180 wide). */
+.out.two-line { white-space: normal; font-size: 13px; line-height: 1.1; }
+/* "Still logging?" is only a reminder: taps go through to the pitch. */
+.idle-nudge { pointer-events: none; }

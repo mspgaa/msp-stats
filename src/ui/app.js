@@ -667,6 +667,7 @@ function startLive() {
 }
 
 function onTap(p) {
+  S.lastActivity = now();
   if (S.moving) {
     patchEvent(S.moving, { x: p.x, y: p.y });
     S.moving = null;
@@ -764,7 +765,7 @@ ${S.subMode ? '' : `    <label class="toggle inline"><input type="checkbox" id="
     <div class="outs">${btn('point', 'score')}${btn('two_point', 'score')}${btn('goal', 'score')}</div>
     <div class="outs">${btn('wide', 'miss')}${btn('short', 'miss')}${btn('blocked', 'miss')}</div>
     ${S.meta.tracked?.turnovers
-    ? `<div class="outs">${btn('turnover', 'neutral')}<button class="out score" data-to="won">T/O won</button><button class="out miss" data-to="lost">T/O lost (no attack)</button></div>`
+    ? `<div class="outs">${btn('turnover', 'neutral')}<button class="out score" data-to="won">T/O won</button><button class="out miss two-line" data-to="lost">T/O lost<br>(no attack)</button></div>`
     : `<div class="outs one">${btn('turnover', 'neutral')}</div>`}`}`;
 }
 
@@ -994,13 +995,16 @@ function renderClock() {
   $('#editMatch').hidden = !notStarted();
   // Time since each team last scored
   for (const [team, id] of [['ours', '#sinceUs'], ['theirs', '#sinceThem']]) {
-    const ms = Clock.msSince(lastScore(S.log, team), c, now());
+    const ms = Clock.msSince(lastScore(S.log, team), c, now(), undefined, c.played);
     $(id).textContent = ms == null ? 'no score yet' : `last score ${Clock.formatDuration(ms)} ago`;
   }
   $('#idleNudge').hidden = !Clock.idleNudgeDue(c, S.lastActivity, now());
   if (renderSinBin()) render();
 }
 setInterval(() => S.meta && !$('#live').hidden && renderClock(), 500);
+// The "still logging?" nudge is only a reminder: it never catches a tap
+// (it sits over the pitch), and any tap on the live screen clears it.
+$('#live').addEventListener('pointerdown', () => { if (!S.meta) return; S.lastActivity = now(); $('#idleNudge').hidden = true; }, { capture: true });
 
 function shortLabel(ev) {
   const def = outcomeDef(ev.type, ev.outcome);
@@ -1026,7 +1030,7 @@ function stripMark(ev) {
 }
 
 function lastLabel(ev) {
-  const min = `${Math.floor((ev.timeMs ?? 0) / 60000) + 1}'`;
+  const min = `${Clock.matchMinute(ev.timeMs ?? 0)}'`;
   const def = outcomeDef(ev.type, ev.outcome);
   if (ev.type === 'attack') {
     const who = ev.player != null ? (lineupEntry(S.meta?.lineup, ev.player) ? surnameInitial(lineupEntry(S.meta.lineup, ev.player).name) : `#${ev.player}`) : US;
@@ -1156,7 +1160,7 @@ function renderSheet() {
       ${c.half === 1 ? `<div class="export-list"><button class="${S.exportFile?.kind === 'half' ? 'on' : ''}" data-pick-file="half"><b>Half-time report</b><small>PDF for the manager</small></button></div>${S.exportFile ? saveBoxHtml() : ''}` : ''}
       ${flagsHtml([c.half])}
       <label class="toggle inline"><input type="checkbox" id="flipNext" checked><span>Flip ends for the next half</span></label>
-      <div class="row end"><button data-close>Cancel</button>${c.half >= 2 ? '<button class="danger" data-end-match>End match (full time)</button>' : ''}<button class="primary" data-confirm-half>Go to ${esc(Clock.halfLabel(c.half + 1))}</button></div>`;
+      <div class="row end"><button data-close>Cancel</button>${c.half >= 2 ? '<button class="danger" data-end-match>End match (full time)</button>' : ''}${c.half < Clock.HALVES.length ? `<button class="primary" data-confirm-half>Go to ${esc(Clock.halfLabel(c.half + 1))}</button>` : ''}</div>`;
   } else if (sh.kind === 'card') {
     const ready = sh.colour && (sh.team === 'theirs' || sh.player != null);
     d.innerHTML = `<h2>Card</h2>
@@ -1471,7 +1475,7 @@ document.addEventListener('click', (e) => {
   } else if (d.saveFile !== undefined) { saveFile(); }
   else if (d.endMatch !== undefined) {
     if (!S.meta.exportedAt && !b.dataset.armed) { b.dataset.armed = '1'; b.textContent = 'Not exported. Tap again to end'; return; }
-    S.meta = { ...S.meta, status: 'finished', clock: Clock.stop(S.meta.clock, now()) };
+    S.meta = { ...S.meta, status: 'finished', clock: Clock.endMatch(Clock.stop(S.meta.clock, now())) };
     saveMeta(); closeSheet(); showHome();
   }
 });

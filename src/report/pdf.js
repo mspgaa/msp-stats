@@ -480,7 +480,7 @@ function pageHalves(k, R, scope, halves, cfg) {
     const p = b.player != null ? R.lineupName(b.player) : '';
     k.font(8, 'bold'); k.ink(INK);
     k.text(`${halfLabel(b.half).split(' ')[0]} ${matchMinute(b.timeMs)}'`, a.x + 3, yy + 3.6);
-    k.font(8); k.text(k.fit(`${who} ${b.kind === 'goal' ? 'goal' : '2-pointer'}${p ? ` (${p})` : ''}`, a.w - 32), a.x + 16, yy + 3.6);
+    k.font(8); k.text(k.fit(`${who} ${b.kind === 'goal' ? 'goal' : '2-pointer'}${p ? `, ${p}` : ''}`, a.w - 32), a.x + 16, yy + 3.6);
     k.ink(MUTED); k.text(b.running, a.x + a.w, yy + 3.6, { align: 'right' });
   });
 
@@ -587,7 +587,7 @@ function pageDiscipline(k, R, scope, halves, meta, stage, cfg) {
   k.font(7); k.ink(MUTED);
   doc.text(doc.splitTextToSize('Players on the pitch for each team, from black and red cards. Time is match time; a score counts at the numbers when it was logged.', a.w), a.x, y + 5);
 
-  const most = T.mostLost ? `Most ball lost: ${T.mostLost.name} (${T.mostLost.lost})` : 'No turnovers by a named player';
+  const most = T.mostLost ? `Most ball lost: ${T.mostLost.name}, ${T.mostLost.lost}` : 'No turnovers by a named player';
   footer(k, R, `${tracked ? `Turnovers won ${T.total.won}, lost ${T.total.lost} (${signed(T.total.balance)})` : `Turnovers in attack ${T.total.inAttack}`}  ·  ${most}  ·  Cards ${R.us} ${cardText(tot.ours)}, ${R.them} ${cardText(tot.theirs)}`);
 }
 
@@ -601,7 +601,7 @@ export function makeReportPdf(JsPDF, meta, log, stage, cfg = CONFIG, crest = nul
   const halves = R.cols.filter((c) => c.label !== 'Total').map((c) => [1, 2, 3, 4].find((h) => halfLabel(h) === c.label));
   R.lineupName = (num) => {
     const s = R.scorers.find((r) => r.player === num);
-    return s ? s.name.replace(/ \(\d+\)$/, '') : `#${num}`;
+    return s ? s.name : `#${num}`;
   };
   const doc = new JsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
   doc.setProperties({ title: `${R.title} - ${R.stage} report`, creator: 'MSP Stats' });

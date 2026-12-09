@@ -121,7 +121,7 @@ export function createEvent(fields, ctx) {
     createdAt: ctx.now,
     type,
     outcome,
-    team: fields.team ?? 'ours',
+    team: type === 'opp_score' ? 'theirs' : (fields.team ?? 'ours'),
     player: fields.player ?? null, // shirt number this match
     playerId: fields.playerId ?? null, // squad id, same player across matches
     x: fields.x ?? null,
