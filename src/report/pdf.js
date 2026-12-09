@@ -1,14 +1,14 @@
-// Draws the manager report: 3 landscape A4 pages.
-//   1 Kickouts   2 Shooting   3 Half by half
+// Draws the manager report: 4 landscape A4 pages.
+//   1 Kickouts   2 Shooting   3 Half by half   4 Turnovers and cards
 // All the numbers come from report-data.js; this file only draws.
 // jsPDF is passed in, so the app can load it lazily (it's ~350 KB).
 
 import { CONFIG, longStartM } from '../config.js';
 import { filterByHalf, activeEvents } from '../log.js';
-import { halfLabel, matchMinute } from '../clock.js';
+import { halfLabel, matchMinute, halfLengthMs, elapsedMs } from '../clock.js';
 import { formatScore, kickoutSummary } from '../stats/index.js';
 import { outcomeDef } from '../events.js';
-import { buildReport, kickoutBattle, keptByDepth, shootingProfile, momentum } from './report-data.js';
+import { buildReport, kickoutBattle, keptByDepth, shootingProfile, momentum, turnoverReport, cardList, strengthSplit, matchEndMs } from './report-data.js';
 
 const PW = 297; // A4 landscape, mm
 const PH = 210;
@@ -53,6 +53,8 @@ export function teamInks(colours) {
   return { us, them };
 }
 
+// "1Y 1B" or "-"
+const cardText = (c) => [['Y', c.yellow], ['B', c.black], ['R', c.red]].filter(([, n]) => n).map(([l, n]) => `${n}${l}`).join(' ') || '-';
 const pc = (r) => (r && r.pct != null ? `${r.pct}%` : '-');
 const nd = (r) => (r && r.d ? `${r.n}/${r.d}` : '-');
 const ndp = (r) => (r && r.d ? `${r.n}/${r.d} (${r.pct}%)` : '-');
@@ -124,7 +126,7 @@ function header(k, R, pageNo, pageName) {
   k.font(17, 'bold'); k.ink(INK);
   k.text(R.title, tx, 12);
   k.font(8.5); k.ink(MUTED);
-  k.text([R.subtitle, `${R.stage} report`, `page ${pageNo} of 3: ${pageName}`].filter(Boolean).join('  ·  '), tx, 18);
+  k.text([R.subtitle, `${R.stage} report`, `page ${pageNo} of 4: ${pageName}`].filter(Boolean).join('  ·  '), tx, 18);
   // Scores: plain, with a small two-colour team chip.
   const bw = 46;
   [[R.us, R.score.us, R.colours.us], [R.them, R.score.them, R.colours.them]].forEach(([name, score, cols], i) => {
@@ -408,7 +410,7 @@ function pageShooting(k, R, scope, cfg) {
 // ---------- page 3: half by half ----------
 function pageHalves(k, R, scope, halves, cfg) {
   const { us: cUs, them: cThem } = teamInks(R.colours);
-  const mo = momentum(scope, cfg);
+  const mo = momentum(scope, cfg, R.played);
   const { doc } = k;
 
   // Momentum chart
@@ -450,7 +452,8 @@ function pageHalves(k, R, scope, halves, cfg) {
     const sum = R.cols.find((c) => c.label === (h === 'all' ? 'Total' : halfLabel(h)))?.sum;
     const sp = shootingProfile(scope, h, cfg);
     const kb = kickoutBattle(scope, h, cfg);
-    return { sum, sp, kb };
+    const to = h === 'all' ? turnoverReport(scope, []).total : turnoverReport(scope, [h]).halves[0];
+    return { sum, sp, kb, to };
   });
   const rows = [
     [`${R.us} score`, ...per.map((p) => formatScore(p.sum.score.us))],
@@ -461,8 +464,10 @@ function pageHalves(k, R, scope, halves, cfg) {
     ['Points per shot', ...per.map((p) => (p.sp.ptsPerShot == null ? '-' : p.sp.ptsPerShot.toFixed(2)))],
     [`${R.us} kickouts kept`, ...per.map((p) => (R.tracked?.kickouts_ours === false ? 'n/t' : nd(p.kb.us.kept)))],
     [`${R.us} share of restarts`, ...per.map((p) => pc(p.kb.us.totalWon))],
+    [R.tracked?.turnovers ? 'Turnovers won / lost' : 'Turnovers in attack', ...per.map((p) => (R.tracked?.turnovers ? `${p.to.won} / ${p.to.lost}` : p.to.inAttack))],
+    [`Cards ${R.us} / ${R.them}`, ...per.map((p) => `${cardText(p.sum.cards.ours)} / ${cardText(p.sum.cards.theirs)}`)],
   ];
-  table(k, a, head, rows, { widths: [0.31, ...cols.map(() => 0.69 / cols.length)], rowH: 6.6 });
+  table(k, a, head, rows, { widths: [0.31, ...cols.map(() => 0.69 / cols.length)], rowH: 5.6 });
 
   // Big scores
   a = panel(k, 199, 30, 88, 88, 'Goals and 2-pointers');
@@ -488,11 +493,110 @@ function pageHalves(k, R, scope, halves, cfg) {
   footer(k, R, byHalf.join('   ·   '));
 }
 
+// ---------- page 4: turnovers and cards ----------
+const CARD_COL = { yellow: '#f2c200', black: INK, red: LOST };
+const CARD_NAME = { yellow: 'Yellow', black: 'Black', red: 'Red' };
+
+// Match ms -> "2nd 5'" using the real length of past halves.
+function atText(ms, played, cfg) {
+  let t = ms;
+  for (let h = 1; h < 4; h++) {
+    const len = played?.[h] ?? halfLengthMs(h, cfg);
+    if (t < len) return `${halfLabel(h).split(' ')[0]} ${matchMinute(t)}'`;
+    t -= len;
+  }
+  return `${halfLabel(4).split(' ')[0]} ${matchMinute(t)}'`;
+}
+
+function pageDiscipline(k, R, scope, halves, meta, stage, cfg) {
+  const { us: cUs, them: cThem } = teamInks(R.colours);
+  const { doc } = k;
+  const tracked = !!R.tracked?.turnovers;
+  const T = turnoverReport(scope, halves, meta.lineup ?? [], tracked);
+  const played = meta.clock?.played ?? {};
+  const signed = (n) => (n > 0 ? `+${n}` : String(n));
+
+  // Turnover tiles
+  const tiles = tracked
+    ? [['Won', T.total.won], ['Lost', T.total.lost], ['Balance', signed(T.total.balance)], ['Lost in attack', T.total.inAttack]]
+    : [['Lost in attack', T.total.inAttack]];
+  tiles.forEach(([label, val], i) => {
+    const x = M + i * 34;
+    k.draw(LINE); doc.setLineWidth(0.25); doc.rect(x, 30, 33, 17, 'S');
+    k.font(16, 'bold'); k.ink(INK); k.text(String(val), x + 4, 39.5);
+    k.font(7); k.ink(MUTED); k.text(label.toUpperCase(), x + 4, 44.2);
+  });
+  if (!tracked) {
+    k.font(8); k.ink(MUTED);
+    doc.text(doc.splitTextToSize('Turnovers won, and lost outside an attack, weren\'t tracked this match. Lost in attack = attacks that ended in a turnover.', 95), M + 38, 35);
+  }
+
+  // By half
+  let a = panel(k, M, 52, 135, 42, `${R.us} turnovers by half`);
+  const tRow = (label, c) => (tracked ? [label, c.won, c.inAttack, c.other, signed(c.balance)] : [label, c.inAttack]);
+  const tRows = T.halves.map((h) => tRow(halfLabel(h.half), h));
+  if (halves.length > 1) tRows.push(tRow('Total', T.total));
+  table(k, a, tracked ? ['', 'Won', 'Lost in attack', 'Lost other', 'Balance'] : ['', 'Lost in attack'], tRows,
+    { widths: tracked ? [0.28, 0.16, 0.2, 0.18, 0.18] : [0.6, 0.4], rowH: 5.6, boldLast: halves.length > 1 });
+
+  // By player
+  a = panel(k, M, 98, 135, 97, `${R.us} turnovers by player`);
+  if (!T.players.length) { k.font(9); k.ink(MUTED); k.text('No turnovers logged.', a.x, a.y + 4); }
+  else {
+    const max = 13;
+    const pRows = T.players.slice(0, max).map((p) => (tracked ? [p.name, p.lost, p.won, signed(p.net)] : [p.name, p.lost]));
+    const y = table(k, a, tracked ? ['Player', 'Lost', 'Won', 'Net'] : ['Player', 'Lost in attack'], pRows,
+      { widths: tracked ? [0.55, 0.15, 0.15, 0.15] : [0.6, 0.4], rowH: 5.8 });
+    if (T.players.length > max) { k.font(7); k.ink(MUTED); k.text(`+${T.players.length - max} more`, a.x, y + 4); }
+  }
+
+  // Cards list
+  const cards = cardList(scope, meta.lineup ?? [], played, cfg);
+  a = panel(k, 152, 30, 135, 70, 'Cards');
+  if (!cards.length) { k.font(9); k.ink(MUTED); k.text('No cards.', a.x, a.y + 4); }
+  const shown = cards.slice(0, 8);
+  shown.forEach((c, i) => {
+    const yy = a.y + i * 6.4;
+    k.font(8, 'bold'); k.ink(INK); k.text(`${halfLabel(c.half).split(' ')[0]} ${matchMinute(c.timeMs)}'`, a.x, yy + 3.6);
+    k.box(a.x + 15, yy + 0.4, 2.6, 3.8, CARD_COL[c.colour]);
+    if (c.colour === 'yellow') { k.draw('#b08d00'); doc.setLineWidth(0.15); doc.rect(a.x + 15, yy + 0.4, 2.6, 3.8, 'S'); }
+    k.font(8); k.ink(INK);
+    const who = c.team === 'ours' ? `${R.us} ${c.who}` : `${R.them}${c.who ? ` ${c.who}` : ''}`;
+    k.text(k.fit(`${CARD_NAME[c.colour]}  ${who}`, 80), a.x + 20, yy + 3.6);
+    k.ink(MUTED);
+    const note = c.colour === 'red' ? 'off for the match' : c.binUntilMs != null ? `sin bin to ${atText(c.binUntilMs, played, cfg)}` : '';
+    k.text(note, a.x + a.w, yy + 3.6, { align: 'right' });
+    k.draw(LINE); doc.setLineWidth(0.2); doc.line(a.x, yy + 5.6, a.x + a.w, yy + 5.6);
+  });
+  if (cards.length > shown.length) { k.font(7); k.ink(MUTED); k.text(`+${cards.length - shown.length} more`, a.x, a.y + shown.length * 6.4 + 3); }
+  const tot = R.total.cards;
+  if (cards.length) {
+    k.font(8, 'bold'); k.ink(INK);
+    k.text(`Total  ${R.us} ${cardText(tot.ours)}  ·  ${R.them} ${cardText(tot.theirs)}`, a.x, a.y + Math.min(cards.length, 8) * 6.4 + (cards.length > 8 ? 8 : 4));
+  }
+
+  // Men on the pitch
+  a = panel(k, 152, 104, 135, 91, 'Score by men on the pitch');
+  // Clock as it stands now (it may still be running when the report is made).
+  const clock = meta.clock ? { ...meta.clock, bankedMs: elapsedMs(meta.clock, Date.now()) } : { half: 1, bankedMs: 0, played };
+  const end = stage === 'half' ? matchEndMs(scope, { half: 1, bankedMs: played[1] ?? (clock.half === 1 ? clock.bankedMs : 0), played }, cfg) : matchEndMs(scope, clock, cfg);
+  const split = strengthSplit(scope, played, end, cfg);
+  const sRows = split.map((r) => [r.key, `${Math.round(r.ms / 60000)} min`, r.us, r.them, signed(r.us - r.them)]);
+  const y = table(k, a, [`${R.us} v ${R.them}`, 'Time', `${R.us} pts`, `${R.them} pts`, 'Diff'], sRows,
+    { widths: [0.32, 0.17, 0.17, 0.17, 0.17], rowH: 6.2, colColours: [INK, INK, cUs, cThem, INK] });
+  k.font(7); k.ink(MUTED);
+  doc.text(doc.splitTextToSize('Players on the pitch for each team, from black and red cards. Time is match time; a score counts at the numbers when it was logged.', a.w), a.x, y + 5);
+
+  const most = T.mostLost ? `Most ball lost: ${T.mostLost.name} (${T.mostLost.lost})` : 'No turnovers by a named player';
+  footer(k, R, `${tracked ? `Turnovers won ${T.total.won}, lost ${T.total.lost} (${signed(T.total.balance)})` : `Turnovers in attack ${T.total.inAttack}`}  ·  ${most}  ·  Cards ${R.us} ${cardText(tot.ours)}, ${R.them} ${cardText(tot.theirs)}`);
+}
+
 // Build the whole document. Returns the jsPDF doc.
 // crest: optional PNG data URL of the club crest for the page header.
 export function makeReportPdf(JsPDF, meta, log, stage, cfg = CONFIG, crest = null) {
   const R = buildReport(meta, log, stage, cfg);
   R.crest = crest;
+  R.played = meta.clock?.played ?? {};
   const scope = stage === 'half' ? filterByHalf(activeEvents(log), 1) : activeEvents(log);
   const halves = R.cols.filter((c) => c.label !== 'Total').map((c) => [1, 2, 3, 4].find((h) => halfLabel(h) === c.label));
   R.lineupName = (num) => {
@@ -505,6 +609,7 @@ export function makeReportPdf(JsPDF, meta, log, stage, cfg = CONFIG, crest = nul
   header(k, R, 1, 'Kickouts'); pageKickouts(k, R, scope, halves, cfg);
   doc.addPage(); header(k, R, 2, 'Shooting'); pageShooting(k, R, scope, cfg);
   doc.addPage(); header(k, R, 3, 'Half by half'); pageHalves(k, R, scope, halves, cfg);
+  doc.addPage(); header(k, R, 4, 'Turnovers and cards'); pageDiscipline(k, R, scope, halves, meta, stage, cfg);
   return doc;
 }
 
