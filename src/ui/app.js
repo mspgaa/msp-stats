@@ -644,7 +644,11 @@ function playerChips(selected, attr = 'data-player') {
   return `<div class="chips">${chips.join('')}<button class="chip more" data-subs>${S.showSubs ? 'Less' : 'Subs'}</button></div>`;
 }
 
-const nameTag = (p) => `<small>${p.number}</small><span class="nm">${esc(surnameInitial(p.name))}</span>`;
+const nameTag = (p) => {
+  const nm = surnameInitial(p.name);
+  // Long names get a smaller size so they fit beside the number tag.
+  return `<small>${p.number}</small><span class="nm${nm.length > 10 ? ' long' : ''}">${esc(nm)}</span>`;
+};
 
 // The 15 on the pitch, laid out like the team sheet. Subs are swapped in here.
 function fieldChips(selected) {

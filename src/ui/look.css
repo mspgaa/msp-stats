@@ -220,3 +220,11 @@ button:active { transform: none; }
 .side-new svg.i { display: block !important; width: 18px; height: 18px; stroke-width: 3; stroke-linecap: square; stroke-linejoin: miter; }
 /* A clear line between the top bar and the pitch. */
 .topbar { box-shadow: none; border-bottom: 2px solid var(--rule); }
+
+/* Player buttons: black number tag on the left (JJ, 2026-12-09). */
+.chip.named { display: grid !important; grid-template-columns: 26px minmax(0,1fr); place-items: stretch !important; align-content: stretch !important; justify-items: stretch !important; padding: 0 !important; overflow: hidden; background: #fff; box-shadow: inset 0 0 0 1px var(--line) !important; }
+.chip.named small { align-self: stretch; height: 100%; display: grid; place-items: center; font-size: 13px !important; font-weight: 800; opacity: 1; background: var(--ink); color: #fff; font-variant-numeric: tabular-nums; }
+.chip.named .nm { align-self: center; text-align: center; padding: 0 4px; font-size: 14.5px !important; font-weight: 700; }
+.chip.named.on { background: var(--ink); color: #fff; }
+.chip.named.on small { background: #3ee07a; color: var(--ink); }
+.chip.named .nm.long { font-size: 12.5px !important; letter-spacing: -.01em; }
