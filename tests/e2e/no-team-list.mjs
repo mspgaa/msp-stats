@@ -1,0 +1,34 @@
+// Scenario B: no team list, kickouts + turnovers off, player-on-attack off.
+import { open, setupMatch, click, tapPitch, MIN, liveMeta } from './lib.mjs';
+import { execSync } from 'node:child_process';
+const { browser, page, errors } = await open();
+const fails = [];
+const check = (what, got, want) => { const ok = JSON.stringify(got) === JSON.stringify(want); console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}: ${JSON.stringify(got)}${ok ? '' : ` (want ${JSON.stringify(want)})`}`); if (!ok) fails.push(what); };
+await setupMatch(page, { starters: 0, subs: 0, turnovers: false, koOurs: false, koTheirs: false });
+await page.locator('[data-module="player_on_attacks"]').count();
+check('tabs: attack only', await page.locator('#tabs button').allInnerTexts(), ['Attack']);
+await click(page, '#clockToggle');
+let el = 0; const at = async (m) => { await page.clock.fastForward(m * MIN - el); el = m * MIN; };
+await at(1); await click(page, '[data-player="14"]'); await tapPitch(page, 40, 125); await click(page, '[data-attack="point"]');
+await at(2); await click(page, '[data-attack="turnover"]'); // no player: asks (player on attack is on by default)
+check('asks who had the ball', await page.locator('#sheet[open] h2').innerText(), 'Who had the ball? (turnover)');
+await click(page, '[data-scorer="7"]');
+await at(3); await tapPitch(page, 30, 110); await click(page, '[data-attack="wide"]');
+check('shot with no player asks who', await page.locator('#sheet[open] h2').innerText(), 'Who took the shot? (wide)');
+await click(page, '[data-scorer-skip]');
+await at(4); await click(page, '[data-card-start]'); await click(page, '[data-card-colour="black"]'); await click(page, '[data-card-player="3"]'); await click(page, '[data-card-log]');
+await at(4.5);
+check('binned number marked', await page.locator('[data-player="3"].binned').count(), 1);
+await at(36); await click(page, '#nextHalf');
+check('half sheet lists the shot with no player', (await page.locator('#sheet .ev-row').allInnerTexts()).join('|').includes('missing player'), true);
+await page.screenshot({ path: '/tmp/simb-half.png' });
+await click(page, '[data-pick-file="half"]'); await page.waitForSelector('[data-save-file]');
+const [dl] = await Promise.all([page.waitForEvent('download'), click(page, '[data-save-file]')]);
+await dl.saveAs('/tmp/simb-ht.pdf');
+const txt = execSync('pdftotext -layout /tmp/simb-ht.pdf -').toString().replace(/ +/g, ' ');
+check('PDF says kickouts not tracked', txt.includes("weren't tracked this match"), true);
+check('PDF turnovers not tracked shows lost in attack', /LOST IN ATTACK/.test(txt) && txt.includes('Turnovers in attack 1'), true);
+check('PDF 14 v 15 from a sin bin into half time', /14 v 15 10 min/.test(txt), true);
+console.log(errors.filter((e) => !e.includes('Offline copy')));
+console.log(fails.length ? `${fails.length} FAILED` : 'ALL OK');
+await browser.close();

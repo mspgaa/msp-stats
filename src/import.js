@@ -113,7 +113,9 @@ export function csvToEvents(text) {
 export function headerToMeta(h, cfg = CONFIG) {
   if (!h?.match_id) throw new Error('Not a match header file');
   const created = Date.parse(h.created_at ?? h.date ?? '') || 0;
-  const clock = { ...newClock(), half: h.last_half ?? newClock().half };
+  // Real half lengths (with added time) for sin-bin and report timing.
+  const played = Object.fromEntries(Object.entries(h.half_lengths_played_ms ?? {}).map(([k, v]) => [Number(k), Number(v)]).filter(([, v]) => v > 0));
+  const clock = { ...newClock(), half: h.last_half ?? newClock().half, played };
   return {
     id: h.match_id,
     opposition: h.opposition ?? '',
@@ -122,6 +124,7 @@ export function headerToMeta(h, cfg = CONFIG) {
     competition: h.competition ?? 'League',
     camera: h.camera_position ?? '',
     tracked: h.tracked ?? {},
+    unreliable: h.unreliable ?? {},
     lineup: h.lineup ?? [],
     colours: h.colours ?? { us: [...cfg.TEAM_COLOURS], them: [...cfg.OPP_COLOURS] },
     createdAt: created,

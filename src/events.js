@@ -43,6 +43,29 @@ export const EVENT_TYPES = Object.freeze({
     },
   },
 
+  // Turnovers outside an attack (module 'turnovers', off by default).
+  // An attack that ends in a turnover is already a turnover lost.
+  turnover: {
+    label: 'Turnover',
+    module: 'turnovers',
+    outcomes: {
+      won: { label: 'Turnover won', short: 'T/O+' },
+      lost: { label: 'Turnover lost', short: 'T/O−' },
+    },
+  },
+
+  // Cards, for either team. team: 'ours' | 'theirs'. Player is needed for
+  // ours, optional for theirs. Black = sin bin, red = off for the match.
+  card: {
+    label: 'Card',
+    module: 'cards',
+    outcomes: {
+      yellow: { label: 'Yellow card', short: 'YC' },
+      black: { label: 'Black card', short: 'BC' },
+      red: { label: 'Red card', short: 'RC' },
+    },
+  },
+
   opp_score: {
     label: 'Opposition score',
     module: 'score',
@@ -87,7 +110,7 @@ export function createEvent(fields, ctx) {
   const { type, outcome } = fields;
   if (!EVENT_TYPES[type]) throw new Error(`Unknown event type: ${type}`);
   if (!outcomeDef(type, outcome)) throw new Error(`Unknown outcome for ${type}: ${outcome}`);
-  if (type === 'kickout' && !TEAMS.includes(fields.team)) throw new Error('Kickout needs team ours/theirs');
+  if ((type === 'kickout' || type === 'card') && !TEAMS.includes(fields.team)) throw new Error(`${type} needs team ours/theirs`);
   return {
     id: ctx.id,
     matchId: ctx.matchId,
@@ -98,7 +121,7 @@ export function createEvent(fields, ctx) {
     createdAt: ctx.now,
     type,
     outcome,
-    team: fields.team ?? 'ours',
+    team: type === 'opp_score' ? 'theirs' : (fields.team ?? 'ours'),
     player: fields.player ?? null, // shirt number this match
     playerId: fields.playerId ?? null, // squad id, same player across matches
     x: fields.x ?? null,
@@ -124,6 +147,8 @@ export function missingDetails(ev, tracked = {}) {
     }
   }
   if (ev.type === 'kickout' && ev.x == null) missing.push('spot on pitch');
+  if (ev.type === 'card' && ev.team === 'ours' && ev.player == null) missing.push('player');
+  if (ev.type === 'turnover' && ev.player == null) missing.push('player');
   return missing;
 }
 
@@ -131,7 +156,8 @@ export function missingDetails(ev, tracked = {}) {
 export function describe(ev, names = { us: 'Us', them: 'Opp' }) {
   const def = outcomeDef(ev.type, ev.outcome);
   if (ev.type === 'kickout') return `${ev.team === 'ours' ? names.us : names.them} KO: ${def.label.toLowerCase()}`;
-  if (ev.type === 'sub') return def.label;
+  if (ev.type === 'sub' || ev.type === 'turnover') return def.label;
+  if (ev.type === 'card') return `${ev.team === 'ours' ? names.us : names.them} ${def.label.toLowerCase()}`;
   if (ev.type === 'opp_score') return `${names.them} ${def.label.toLowerCase()} ${ev.delta > 0 ? '+' : '−'}`;
   return `${def.label}${ev.fromFree ? ' (free)' : ''}`;
 }

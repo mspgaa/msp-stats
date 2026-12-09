@@ -81,3 +81,16 @@ test('clock counts down from 35:00, then shows added time as a minus', () => {
   assert.equal(formatCountdown(35 * 60000, 1), '0:00');
   assert.equal(formatCountdown(36 * 60000 + 23000, 1), '-1:23');
 });
+
+import { endMatch, msSince as msSince2 } from '../src/clock.js';
+
+test('full time remembers how long the last half ran', () => {
+  const c = endMatch({ half: 4, runningSince: null, bankedMs: 600000, played: { 1: 2160000, 2: 2100000, 3: 630000 } });
+  assert.deepEqual(c.played, { 1: 2160000, 2: 2100000, 3: 630000, 4: 600000 });
+});
+
+test('time since last score uses the real length of past halves', () => {
+  // scored at 2:00 of ET 1st, which ran 10:30; now 10:00 into ET 2nd => 8:30 + 10:00
+  const c = { half: 4, runningSince: null, bankedMs: 600000, played: { 3: 630000 } };
+  assert.equal(msSince2({ half: 3, timeMs: 120000 }, c, 0), 1110000);
+});

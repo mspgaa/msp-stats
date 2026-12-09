@@ -4,10 +4,11 @@
 import { CONFIG } from '../config.js';
 import { activeEvents, filterByHalf, sortEvents } from '../log.js';
 import { outcomeDef } from '../events.js';
-import { halfLabel, matchMinute } from '../clock.js';
+import { halfLabel, matchMinute, matchMs } from '../clock.js';
 import { matchSummary, formatScore, shotList } from '../stats/index.js';
 import { lineupEntry, shortName } from '../squad.js';
 import { kickoutSummary } from '../stats/kickouts.js';
+import { cardState, menAt } from '../stats/cards.js';
 import { kickoutZone, distanceToGoal, beyondTwoPointArc } from '../pitch.js';
 import { halfLengthMs } from '../clock.js';
 import { ratio } from '../stats/util.js';
@@ -132,7 +133,7 @@ export function shootingProfile(log, half = 'all', cfg = CONFIG) {
 // ---------- page 3: momentum ----------
 // Running score in points for both teams on one continuous match clock.
 // Each half starts where the previous one ended (including added time).
-export function momentum(log, cfg = CONFIG) {
+export function momentum(log, cfg = CONFIG, played = {}) {
   const events = sortEvents(activeEvents(log));
   const halves = [...new Set(events.map((e) => e.half))].sort();
   const lastHalf = Math.max(1, ...halves);
@@ -141,7 +142,7 @@ export function momentum(log, cfg = CONFIG) {
   for (let h = 1; h <= lastHalf; h++) {
     offset[h] = t;
     const latest = Math.max(0, ...events.filter((e) => e.half === h).map((e) => e.timeMs));
-    t += Math.max(halfLengthMs(h, cfg), latest);
+    t += played?.[h] ?? Math.max(halfLengthMs(h, cfg), latest);
   }
   const at = (e) => offset[e.half] + e.timeMs;
   const us = [{ t: 0, pts: 0 }];
@@ -162,4 +163,104 @@ export function momentum(log, cfg = CONFIG) {
   }
   const halfMarks = Object.entries(offset).filter(([h]) => Number(h) > 1).map(([h, v]) => ({ half: Number(h), t: v }));
   return { us, them, end: t, halfMarks, big, final: { us: u, them: o } };
+}
+
+// ---------- page 4: turnovers and cards ----------
+const nameFor = (lineup, n) => {
+  if (n == null) return 'No player';
+  const p = lineupEntry(lineup, n);
+  return p ? `${shortName(p.name)} (${n})` : `#${n}`;
+};
+
+// Turnovers: won, lost in an attack, lost elsewhere, balance; per half and
+// per player (most lost first). Lost-in-attack is always logged; won and
+// lost-elsewhere only when the turnovers module was tracked.
+export function turnoverReport(log, halves, lineup = [], tracked = true) {
+  const evs = activeEvents(log);
+  const count = (h) => {
+    const e = filterByHalf(evs, h);
+    const inAttack = e.filter((x) => x.type === 'attack' && x.outcome === 'turnover').length;
+    const other = e.filter((x) => x.type === 'turnover' && x.outcome === 'lost').length;
+    const won = e.filter((x) => x.type === 'turnover' && x.outcome === 'won').length;
+    return { won, inAttack, other, lost: inAttack + other, balance: won - inAttack - other };
+  };
+  const byPlayer = new Map();
+  for (const ev of evs) {
+    let k = null;
+    if (ev.type === 'attack' && ev.outcome === 'turnover') k = 'lost';
+    else if (ev.type === 'turnover') k = ev.outcome;
+    if (!k) continue;
+    const key = ev.player ?? 'none';
+    const r = byPlayer.get(key) ?? { player: ev.player, name: nameFor(lineup, ev.player), lost: 0, won: 0 };
+    r[k] += 1;
+    byPlayer.set(key, r);
+  }
+  const players = [...byPlayer.values()]
+    .map((r) => ({ ...r, net: r.won - r.lost }))
+    .sort((a, b) => (a.player == null) - (b.player == null) || b.lost - a.lost || a.net - b.net || (a.player ?? 0) - (b.player ?? 0));
+  const most = players.filter((r) => r.player != null && r.lost > 0)[0] ?? null;
+  return { tracked, total: count('all'), halves: halves.map((h) => ({ half: h, ...count(h) })), players, mostLost: most };
+}
+
+// End of the match so far, in match ms (for sin-bin and strength timing).
+export function matchEndMs(log, clock, cfg = CONFIG) {
+  const played = clock?.played ?? {};
+  const evs = activeEvents(log);
+  const half = Math.max(clock?.half ?? 1, ...evs.map((e) => e.half));
+  const latest = Math.max(0, ...evs.filter((e) => e.half === half).map((e) => e.timeMs));
+  const cur = played[half] ?? (half === (clock?.half ?? 1) ? Math.max(clock?.bankedMs ?? 0, latest) : latest);
+  return matchMs(half, cur, played, cfg);
+}
+
+// Every card in match order, with the sin-bin window for black cards.
+export function cardList(log, lineup = [], played = {}, cfg = CONFIG) {
+  return sortEvents(activeEvents(log)).filter((e) => e.type === 'card').map((ev) => {
+    const at = matchMs(ev.half, ev.timeMs, played, cfg);
+    const binned = cfg.SIN_BIN_CARDS.includes(ev.outcome);
+    return {
+      id: ev.id, team: ev.team, colour: ev.outcome, half: ev.half, timeMs: ev.timeMs,
+      who: ev.team === 'ours' ? nameFor(lineup, ev.player) : (ev.player != null ? `#${ev.player}` : ''),
+      binUntilMs: binned ? at + cfg.SIN_BIN_MIN * 60000 : null,
+    };
+  });
+}
+
+// Spec: "stats can be split by men on the pitch". Time and scores at each
+// strength (15 v 15, 14 v 15 ...). Time is match time from cards and the
+// end of each sin bin; a score counts at the strength when it was logged.
+export function strengthSplit(log, played = {}, endMs = null, cfg = CONFIG) {
+  const evs = sortEvents(activeEvents(log));
+  const end = endMs ?? matchEndMs(log, { played }, cfg);
+  // Moments when the numbers can change.
+  const cuts = new Set([0, end]);
+  for (const ev of evs.filter((e) => e.type === 'card')) {
+    const at = matchMs(ev.half, ev.timeMs, played, cfg);
+    if (at < end) cuts.add(at);
+    const out = at + cfg.SIN_BIN_MIN * 60000;
+    if (cfg.SIN_BIN_CARDS.includes(ev.outcome) && out < end) cuts.add(out);
+  }
+  const times = [...cuts].sort((a, b) => a - b);
+  // matchMs(1, ms) = ms, so half 1 + match ms gives the state at any time.
+  const stateAt = (ms) => { const s = cardState(log, 1, ms, played, cfg); return `${s.ours.men} v ${s.theirs.men}`; };
+  const rows = new Map();
+  const row = (key) => {
+    if (!rows.has(key)) rows.set(key, { key, ms: 0, us: 0, them: 0 });
+    return rows.get(key);
+  };
+  for (let i = 0; i < times.length - 1; i++) {
+    const a = times[i]; const b = times[i + 1];
+    if (b > a) row(stateAt(a)).ms += b - a;
+  }
+  for (const ev of evs) {
+    let pts = 0;
+    if (ev.type === 'attack') { const k = outcomeDef('attack', ev.outcome).score; if (k) pts = cfg.SCORE_VALUES[k]; }
+    if (ev.type === 'opp_score') pts = cfg.SCORE_VALUES[ev.outcome] * ev.delta;
+    if (!pts) continue;
+    const m = menAt(log, ev, played, cfg);
+    const r = row(`${m.us} v ${m.them}`);
+    if (ev.type === 'attack') r.us += pts; else r.them += pts;
+  }
+  const men = (k) => k.split(' v ').map(Number);
+  const rank = (k) => { const [u, t] = men(k); return [u === t ? 0 : 1, -(u + t), -u]; };
+  return [...rows.values()].sort((p, q) => { const a = rank(p.key); const b = rank(q.key); return a[0] - b[0] || a[1] - b[1] || a[2] - b[2]; });
 }

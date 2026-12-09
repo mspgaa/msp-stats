@@ -42,6 +42,13 @@ test('import: header round trip, imported match is finished', () => {
   assert.equal(m.imported, true);
 });
 
+test('import: real half lengths come back (sin-bin and report timing)', () => {
+  const { meta } = sampleMatch();
+  const played = { 1: 2160000, 2: 2100000 };
+  const m = headerToMeta(JSON.parse(JSON.stringify(matchHeader({ ...meta, clock: { half: 2, bankedMs: 0, runningSince: null, played } }))));
+  assert.deepEqual(m.clock.played, played);
+});
+
 test('import: unzip our own export and pair files by match', async () => {
   const { log, meta } = sampleMatch();
   const zip = zipFiles([

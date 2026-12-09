@@ -1,0 +1,18 @@
+import { open, setupMatch, click, tapPitch, MIN } from './lib.mjs';
+const { browser, ctx, page, errors } = await open({ sw: 'allow' });
+await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
+await page.reload(); await page.waitForSelector('#home:not([hidden])');
+console.log('controlled', await page.evaluate(() => !!navigator.serviceWorker.controller));
+await ctx.setOffline(true);
+await page.reload(); await page.waitForSelector('#home:not([hidden])', { timeout: 10000 });
+console.log('version shown:', await page.locator('.side-foot').textContent());
+console.log('loaded offline: crest ok', await page.evaluate(() => document.querySelector('.crest').naturalWidth > 0));
+await setupMatch(page, { starters: 15, subs: 8 });
+await click(page, '#clockToggle'); await page.clock.fastForward(MIN);
+await click(page, '[data-field-player="14"]'); await tapPitch(page, 40, 125); await click(page, '[data-attack="point"]');
+await click(page, '#openExport'); await click(page, '[data-pick-file="full"]');
+await page.waitForSelector('[data-save-file]', { timeout: 10000 });
+const [dl] = await Promise.all([page.waitForEvent('download'), click(page, '[data-save-file]')]);
+await dl.saveAs('/tmp/offline-ft.pdf');
+console.log('offline PDF ok; errors:', errors.filter((e) => !/ERR_INTERNET_DISCONNECTED/.test(e)));
+await browser.close();

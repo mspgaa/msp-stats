@@ -59,3 +59,9 @@ test('missing details: shots need a spot and a player', () => {
   assert.deepEqual(missingDetails(mk('attack', 'turnover')), ['player']);
   assert.deepEqual(missingDetails(mk('attack', 'turnover'), { player_on_attacks: false }), []);
 });
+
+test('an opposition score is stored as their team', async () => {
+  const { createEvent: ce } = await import('../src/events.js');
+  const ev = ce({ type: 'opp_score', outcome: 'point', delta: 1 }, { id: 'x', matchId: 'm', seq: 1, half: 1, timeMs: 0, now: 0 });
+  assert.equal(ev.team, 'theirs');
+});
