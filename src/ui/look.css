@@ -300,3 +300,8 @@ button:active { transform: none; }
 @media (min-width: 901px) { .tabs button { min-height: 36px; } .formation, .frow { gap: 3px; } }
 /* Pitch as wide as it can go: thinner side margins (JJ, 2026-12-09). */
 @media (min-width: 901px) { .pitch-area { padding-left: max(6px, env(safe-area-inset-left)); padding-right: 6px; } }
+/* Shot markers stand out from the pitch (JJ, 2026-12-09):
+   scores darker green with a white edge, misses a stronger red ring. */
+.shot-score { fill: #0b6b30; stroke: #fff; stroke-width: .45; }
+.shot-ring { stroke: #0b6b30; stroke-width: .6; }
+.shot-miss { stroke: #d81e12; stroke-width: .8; fill: rgba(255,255,255,.45); }
