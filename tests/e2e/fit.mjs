@@ -1,0 +1,73 @@
+// Every screen must fit without scrolling. Usage: node tests/e2e/fit.mjs [WxHxSAFE]
+// Default 1180x688x20 = JJ's iPad in Safari with the tab bar. Also try 1180x747x0, 1180x796x20 (Home Screen app).
+import { createRequire } from 'node:module';
+const { chromium } = createRequire(import.meta.url)('playwright');
+const [W, H, SAFE] = (process.argv[2] || '1180x688x20').split('x').map(Number);
+const MIN = 60000;
+const b = await chromium.launch();
+const ctx = await b.newContext({ viewport: { width: W, height: H }, hasTouch: true, serviceWorkers: 'block' });
+const page = await ctx.newPage();
+const errors = []; page.on('pageerror', (e) => errors.push(String(e)));
+const start = Date.parse('2026-12-10T19:30:00Z');
+await page.clock.install({ time: start }); await page.clock.pauseAt(start);
+await page.addInitScript((s) => { document.addEventListener('DOMContentLoaded', () => document.documentElement.style.setProperty('--safe-b', `${s}px`)); }, SAFE);
+await page.goto('http://localhost:8000/'); await page.waitForSelector('#home:not([hidden])');
+const click = (s) => page.locator(s).first().click();
+let failed = 0;
+const report = async (name) => {
+  await page.waitForTimeout(250);
+  const r = await page.evaluate(() => {
+    const out = [];
+    const vh = innerHeight;
+    if (document.documentElement.scrollHeight > vh + 1) out.push(`page scrolls ${document.documentElement.scrollHeight}>${vh}`);
+    for (const el of document.querySelectorAll('.panel, #statsView, #statsView > *, .setup .card, .setup-right, .setup-left, #sheet, .pane, .tp-bank, .strip')) {
+      if (el.closest('[hidden]') || !el.offsetParent && el.id !== 'sheet') continue;
+      const cs = getComputedStyle(el);
+      if (el.id === 'sheet' && !el.open) continue;
+      if (el.scrollHeight > el.clientHeight + 1 && cs.overflowY !== 'visible') out.push(`${el.className || el.id} scrolls ${el.scrollHeight}>${el.clientHeight}`);
+      const rb = el.getBoundingClientRect().bottom;
+      if (rb > vh + 1) out.push(`${el.className || el.id} bottom ${Math.round(rb)}>${vh}`);
+    }
+    // anything clickable below the fold
+    for (const bt of document.querySelectorAll('button, input, select')) {
+      if (!bt.offsetParent) continue;
+      const r = bt.getBoundingClientRect();
+      if (bt.closest('details:not([open])')) continue;
+      if (r.height && r.bottom > vh + 1 && !bt.closest('#sheet:not([open])')) { out.push(`below fold: ${(bt.id || bt.textContent || bt.name).trim().slice(0, 30)} @${Math.round(r.bottom)}`); }
+    }
+    return [...new Set(out)].slice(0, 12);
+  });
+  if (r.length) failed += 1;
+  console.log(`${r.length ? 'FAIL' : 'ok  '} ${name}${r.length ? '\n     ' + r.join('\n     ') : ''}`);
+  
+};
+await report('home');
+await click('#goSeason'); await report('season');
+await click('#goNew'); await page.waitForSelector('#setup:not([hidden])');
+await report('setup-empty');
+await click('#fOpp'); await click('#fOpp + .combo-list [data-pick]');
+for (let n = 1; n <= 15; n++) { await click('.tp-bank .pchip'); await click(`[data-slot="${n}"]`); }
+for (let i = 0; i < 8; i++) { await click('.tp-bank .pchip'); await click('.tp-subs h4'); }
+for (const id of ['turnovers']) { const box = page.locator(`[data-module="${id}"]`); if (!(await box.isChecked())) await box.click({ force: true }); }
+await report('setup-full');
+await click('#setupSubmit'); await page.waitForSelector('#live:not([hidden])');
+await report('live-prestart');
+await click('#clockToggle'); await page.clock.fastForward(MIN);
+// tap pitch to set a spot (shows "Spot set ✓ clear")
+const box = await page.locator('#pitch svg').boundingBox();
+await page.mouse.click(box.x + box.width * 0.8, box.y + box.height * 0.3);
+await report('live-spot');
+await click('[data-field-player="14"]'); await click('[data-attack="point"]');
+await report('live-event');
+await click('[data-sub-start]'); await report('live-sub'); await click('[data-sub-cancel]');
+await click('[data-mode="ours"]'); await report('live-ko'); await click('[data-mode="attack"]');
+await click('[data-card-start]'); await report('card-sheet'); await click('#sheet [data-close]');
+await click('#oppScoreBtn'); await report('opp-sheet'); await click('#sheet [data-close]');
+await click('#clockAdjust'); await report('clock-sheet'); await click('#sheet [data-close]');
+await click('#openEvents'); await report('events-sheet'); await click('#sheet [data-close]');
+await click('#openExport'); await report('export-sheet'); await click('#sheet [data-close]');
+await click('#nextHalf'); await report('half-sheet'); await click('#sheet [data-close]');
+await click('#viewToggle'); await page.waitForTimeout(300); await report('stats');
+console.log(errors);
+console.log(failed ? 'FAILED' : 'ALL OK');
+await b.close();

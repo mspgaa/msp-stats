@@ -10,5 +10,6 @@ the scripts. Not part of `npm test` (they need Playwright and a running app).
     node tests/e2e/offline.mjs      # works with no signal once installed
     node tests/e2e/edge-cases.mjs   # double tap, undo/redo, flip guard, labels, delete match
     node tests/e2e/resume.mjs       # main menu from a live match, back out of new match, auto-resume
+    node tests/e2e/fit.mjs          # every screen fits 1180x688 (Safari with tabs); pass 1180x796x20 for the Home Screen app
 
 Each prints `ok` / `FAIL` lines and ends with `ALL OK`. Files go to /tmp.

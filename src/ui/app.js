@@ -173,7 +173,10 @@ function showSetup(editing = null) {
     for (const p of editing.lineup ?? []) S.picks[p.playerId] = { role: p.role, number: p.number };
   }
   const isOn = (m) => (editing ? !!editing.tracked?.[m.id] : m.default);
-  $('#fModules').innerHTML = CONFIG.STAT_MODULES.map((m) => `
+  // Always-on stats are one line of text, not greyed-out boxes (saves height on the iPad).
+  const always = CONFIG.STAT_MODULES.filter((m) => m.locked).map((m) => m.label.toLowerCase());
+  $('#modulesNote').textContent = `Always on: ${always.join(', ')}. Locked once the match starts.`;
+  $('#fModules').innerHTML = CONFIG.STAT_MODULES.filter((m) => !m.locked).map((m) => `
     <label class="toggle ${m.available ? '' : 'disabled'}">
       <input type="checkbox" data-module="${m.id}" ${isOn(m) ? 'checked' : ''} ${m.locked || !m.available ? 'disabled' : ''}>
       <span>${m.label}${m.locked ? ' <em>always on</em>' : ''}${m.available ? '' : ' <em>coming later</em>'}</span>
@@ -327,6 +330,9 @@ for (const input of document.querySelectorAll('[data-list]')) {
   // new-name field, which must take the tap to open the keyboard.
   box.addEventListener('pointerdown', (e) => { if (!e.target.closest('.combo-new-in')) e.preventDefault(); });
   box.addEventListener('click', (e) => {
+    // The combo sits inside a <label>: without this, a tap on a name also
+    // "clicks the label", which refocuses the box and opens the list again.
+    if (!e.target.closest('.combo-new-in')) e.preventDefault();
     const id = input.dataset.list;
     if (e.target.closest('[data-edit-list]')) { closeCombo(input); openSheet({ kind: 'list', id }); return; }
     if (e.target.closest('[data-add-typed]')) { addTyped(input); return; }
@@ -389,7 +395,7 @@ $('#setupForm').addEventListener('submit', async (e) => {
   e.preventDefault();
   const tracked = Object.fromEntries(CONFIG.STAT_MODULES.map((m) => {
     const box = $(`[data-module="${m.id}"]`);
-    return [m.id, m.available && box.checked];
+    return [m.id, m.available && (m.locked || !!box?.checked)];
   }));
   const lineup = buildLineup(S.squad, S.picks);
   const problems = lineupProblems(lineup);
@@ -923,8 +929,24 @@ function render() {
   S.binKey = '';
   renderSinBin();
   if (S.sheet && $('#sheet').open) renderSheet();
+  fitPanel();
   fitNames($('#panelBody'));
 }
+
+// Make the logging panel fit the screen height (no scrolling): shrink the
+// button heights a step at a time. Uses layout sizes only (no zoom), which
+// Safari reports reliably.
+function fitPanel() {
+  const p = document.querySelector('.panel');
+  if (!p || $('#live').hidden || matchMedia('(max-width: 900px)').matches) return;
+  let fit = 1;
+  p.style.setProperty('--fit', '1');
+  while (p.scrollHeight > p.clientHeight + 1 && fit > 0.7) {
+    fit = Math.round((fit - 0.05) * 100) / 100;
+    p.style.setProperty('--fit', String(fit));
+  }
+}
+addEventListener('resize', () => { if (S.meta) fitPanel(); });
 
 // Shrink any player name that doesn't fit its button (long surnames, narrow
 // bench buttons) instead of cutting it off with "...".
@@ -1018,21 +1040,32 @@ function renderStatsView() {
 }
 
 // Shrink each stats column just enough to fit the screen (no scrolling).
+// Uses transform: scale and layout heights (offsetHeight), not CSS zoom:
+// Safari measures zoomed elements wrongly, so zoom never kicked in on the iPad.
 function fitStats() {
   const v = $('#statsView');
-  if (v.hidden || matchMedia('(max-width: 600px)').matches) return;
+  if (v.hidden) return;
+  const reset = (col) => { col.style.transform = ''; col.style.width = ''; col.style.marginBottom = ''; col.style.zoom = ''; };
+  if (matchMedia('(max-width: 600px)').matches) { [...v.children].forEach(reset); return; }
   const cs = getComputedStyle(v);
   const avail = v.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
   for (const col of v.children) {
-    col.style.zoom = '';
-    // Zooming changes the column's width too (so the pitch's height), so refine a few times.
-    let z = 1;
+    reset(col);
+    const cellW = col.offsetWidth;
+    let s = 1;
+    // A narrower scale makes the column wider in layout (so shorter), so refine a few times.
     for (let i = 0; i < 5; i++) {
-      const h = col.getBoundingClientRect().height;
-      if (h <= avail + 1 && (z === 1 || h > avail - 16)) break;
-      z = Math.max(0.5, Math.min(1, z * (avail / h) * 0.98));
-      col.style.zoom = z === 1 ? '' : String(z);
+      const h = col.offsetHeight;
+      if (h * s <= avail + 1 && (s === 1 || h * s > avail - 12)) break;
+      s = Math.max(0.55, Math.min(1, (avail / h) * 0.99));
+      col.style.width = `${cellW / s}px`;
+      col.style.transform = `scale(${s})`;
     }
+    if (s < 1) {
+      col.style.transformOrigin = '0 0';
+      // Give back the layout space the shrink freed, so nothing scrolls into blank space.
+      col.style.marginBottom = `${-col.offsetHeight * (1 - s)}px`;
+    } else reset(col);
   }
 }
 addEventListener('resize', () => fitStats());
