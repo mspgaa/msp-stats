@@ -447,9 +447,9 @@ const showMatches = () => showHome();
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-function niceDate(iso) {
+function niceDate(iso, withYear = false) {
   const d = new Date(`${iso}T12:00:00`);
-  return Number.isNaN(d.getTime()) ? (iso || '') : `${DAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()].slice(0, 3)}`;
+  return Number.isNaN(d.getTime()) ? (iso || '') : `${DAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()].slice(0, 3)}${withYear ? ` ${d.getFullYear()}` : ''}`;
 }
 
 async function renderMatchList(done) {
@@ -490,7 +490,7 @@ function pastSheetHtml() {
   const pick = (kind, title, sub) => `<button class="${S.exportFile?.kind === kind ? 'on' : ''}" data-pick-file="${kind}"><b>${title}</b><small>${sub}</small></button>`;
   const stat = (label, v) => `<div class="kpi"><small>${label}</small><b>${v}</b></div>`;
   return `<h2>v ${esc(meta.opposition || '?')} <span class="res ${r.result}">${r.result}</span></h2>
-    <p class="muted">${esc(meta.date)} · ${esc(meta.competition || '')}${meta.venue ? ` · ${esc(meta.venue)}` : ''}${meta.imported ? ' · imported' : ''}</p>
+    <p class="muted">${esc(niceDate(meta.date, true))} · ${esc(meta.competition || '')}${meta.venue ? ` · ${esc(meta.venue)}` : ''}${meta.imported ? ' · imported' : ''}</p>
     <div class="kpis">${stat(US, formatScore(r.us))}${stat(esc(meta.opposition || 'Them'), formatScore(r.them))}
       ${stat('Scores / attacks', `${frac(sum.attacks.conversion)} <small>${pct(sum.attacks.conversion)}</small>`)}
       ${sum.kickoutsOurs ? stat('Our kickouts kept', `${frac(sum.kickoutsOurs.kept)} <small>${pct(sum.kickoutsOurs.kept)}</small>`) : ''}</div>
@@ -509,17 +509,18 @@ async function showSeason() {
   for (const { meta } of matches) for (const p of meta.lineup ?? []) if (!names.has(p.playerId)) names.set(p.playerId, surnameInitial(p.name));
   const s = seasonSummary(matches, names);
   if (!s.played) { $('#seasonBody').innerHTML = '<p class="muted">No finished matches saved yet.</p>'; return; }
-  const kpi = (label, v, sub = '') => `<div class="kpi"><small>${label}</small><b>${v}</b>${sub ? `<small>${sub}</small>` : ''}</div>`;
+  // r (a ratio) adds the same bar as the match stats page.
+  const kpi = (label, v, sub = '', r = null) => `<div class="kpi"><small>${label}</small><b>${v}</b>${r ? `<span class="sbar"><i style="width:${r.d ? (r.n / r.d) * 100 : 0}%"></i></span>` : ''}${sub ? `<small>${sub}</small>` : ''}</div>`;
   const sc = (t) => `${t.goals}-${String(t.points).padStart(2, '0')}`;
   $('#seasonBody').innerHTML = `
     <div class="kpis">
       ${kpi('Played', s.played, `W ${s.won} · D ${s.drawn} · L ${s.lost}`)}
       ${kpi('Scored', sc(s.for), `${(s.for.total / s.played).toFixed(1)} per game`)}
       ${kpi('Conceded', sc(s.against), `${(s.against.total / s.played).toFixed(1)} per game`)}
-      ${kpi('Scores / attacks', pct(s.conversion), `${frac(s.conversion)} · ${s.attacksPerGame} attacks a game`)}
-      ${kpi('Shots scored', pct(s.shooting), frac(s.shooting))}
-      ${kpi('Our kickouts kept', pct(s.kickoutsKept), frac(s.kickoutsKept))}
-      ${kpi('Their kickouts we won', pct(s.theirKickoutsWon), frac(s.theirKickoutsWon))}
+      ${kpi('Scores / attacks', pct(s.conversion), `${frac(s.conversion)} · ${s.attacksPerGame} attacks a game`, s.conversion)}
+      ${kpi('Shots scored', pct(s.shooting), frac(s.shooting), s.shooting)}
+      ${kpi('Our kickouts kept', pct(s.kickoutsKept), frac(s.kickoutsKept), s.kickoutsKept)}
+      ${kpi('Their kickouts we won', pct(s.theirKickoutsWon), frac(s.theirKickoutsWon), s.theirKickoutsWon)}
     </div>
     <h3>Top scorers</h3>
     <table class="stats-table scorers"><tr><th>Player</th><th>Goals</th><th>Points</th><th>Total</th></tr>
@@ -979,7 +980,7 @@ function openSheet(sheet) {
   S.sheet = sheet;
   // Load the PDF maker as soon as a report button could be pressed, so the
   // save happens straight away on the tap (iPads refuse a save that comes late).
-  if (sheet.kind === 'export' || sheet.kind === 'half' || sheet.kind === 'past') loadJsPdf().catch(() => {});
+  if (sheet.kind === 'export' || sheet.kind === 'half' || sheet.kind === 'past') { loadJsPdf().catch(() => {}); loadCrest(); }
   renderSheet();
   if (!$('#sheet').open) $('#sheet').showModal();
 }
@@ -1108,6 +1109,15 @@ function download(name, text, type) {
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
 }
 
+// Club crest for the PDF header, as a data URL (loaded with jsPDF).
+let crestLoading = null;
+function loadCrest() {
+  crestLoading ??= fetch('icons/crest.png').then((r) => r.blob()).then((b) => new Promise((res) => {
+    const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = () => res(null); fr.readAsDataURL(b);
+  })).catch(() => null);
+  return crestLoading;
+}
+
 // jsPDF is big, so it's only loaded the first time a report is made.
 let jsPdfLoading = null;
 function loadJsPdf() {
@@ -1150,7 +1160,7 @@ async function prepareFile(kind) {
       name = `${slug}_match.zip`; type = 'application/zip';
     } else {
       const JsPDF = await loadJsPdf();
-      data = makeReportPdf(JsPDF, ctx.meta, ctx.log, kind, CONFIG).output('arraybuffer');
+      data = makeReportPdf(JsPDF, ctx.meta, ctx.log, kind, CONFIG, await loadCrest()).output('arraybuffer');
       name = reportFileName(ctx.meta, kind, CONFIG); type = 'application/pdf';
     }
     if (S.exportFile?.kind !== kind) return; // picked something else meanwhile

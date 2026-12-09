@@ -13,15 +13,18 @@ import { buildReport, kickoutBattle, keptByDepth, shootingProfile, momentum } fr
 const PW = 297; // A4 landscape, mm
 const PH = 210;
 const M = 10; // margin
-const INK = '#1d2630';
-const MUTED = '#6b7682';
-const LINE = '#d5dae0';
-const PAGE_BG = '#f3f5f7';
-const KEPT = '#1a7f37';
-const LOST = '#c62828';
+const INK = '#141416';
+const MUTED = '#66666b';
+const LINE = '#e3e2de';
+const PAGE_BG = '#ffffff';
+const KEPT = '#0b6b30';
+const LOST = '#d81e12';
 const GREY = '#8a949e';
 const ORANGE = '#ff9a1f';
-const GRASS = '#e7f2e9';
+// Same look as the app (JJ, 2026-12-09): white paper, black rules,
+// pitch green with white lines, dark-edged circle markers, no white edges.
+const GRASS = '#86c191';
+const PITCH_LINE = '#ffffff';
 
 // ---------- small colour helpers ----------
 function rgb(hex) {
@@ -71,13 +74,12 @@ function kit(doc) {
 }
 
 // Panel: dark title bar, white body. Returns the inner area.
+// Panel: bold title over a black rule, no box.
 function panel(k, x, y, w, h, title) {
-  k.box(x, y, w, h, '#ffffff');
-  k.draw(LINE); k.doc.setLineWidth(0.2); k.doc.rect(x, y, w, h, 'S');
-  k.box(x, y, w, 7, INK);
-  k.font(7.5, 'bold'); k.ink('#ffffff');
-  k.text(title.toUpperCase(), x + 3, y + 4.8);
-  return { x: x + 3, y: y + 10, w: w - 6, h: h - 13 };
+  k.font(7.5, 'bold'); k.ink(INK);
+  k.text(title.toUpperCase(), x, y + 4.6);
+  k.draw(INK); k.doc.setLineWidth(0.5); k.doc.line(x, y + 6.5, x + w, y + 6.5);
+  return { x, y: y + 10, w, h: h - 10 };
 }
 
 function notTracked(k, a, what) {
@@ -101,7 +103,6 @@ function table(k, a, head, rows, opts = {}) {
   } else y -= 2;
   k.draw(LINE); k.doc.setLineWidth(0.2);
   rows.forEach((r, ri) => {
-    if (ri % 2 === 0) k.box(a.x, y, a.w, rh, '#f7f8fa');
     const bold = opts.boldLast && ri === rows.length - 1;
     k.font(8.5, bold ? 'bold' : 'normal');
     r.forEach((c, i) => {
@@ -109,6 +110,7 @@ function table(k, a, head, rows, opts = {}) {
       if (i === 0) k.text(k.fit(c, widths[0] * a.w - 2), xs[0] + 1, y + rh / 2 + 1.3);
       else k.text(String(c), xs[i] + widths[i] * a.w - 1, y + rh / 2 + 1.3, { align: 'right' });
     });
+    k.draw(LINE); k.doc.setLineWidth(0.2); k.doc.line(a.x, y + rh, a.x + a.w, y + rh);
     y += rh;
   });
   return y;
@@ -117,38 +119,31 @@ function table(k, a, head, rows, opts = {}) {
 function header(k, R, pageNo, pageName) {
   const { doc } = k;
   k.box(0, 0, PW, PH, PAGE_BG);
-  k.box(0, 0, PW, 24, INK);
-  // thin team-colour strip under the band
-  k.box(0, 24, PW / 2, 1.4, R.colours.us[0]);
-  k.box(PW / 2, 24, PW / 2, 1.4, R.colours.them[0]);
-  k.font(17, 'bold'); k.ink('#ffffff');
-  k.text(R.title.toUpperCase(), M, 11);
-  k.font(8.5); k.ink('#b9c2cc');
-  k.text([R.subtitle, `${R.stage} report`].filter(Boolean).join('  ·  '), M, 18);
-  // page pill
-  k.font(7.5, 'bold');
-  const pill = `${pageNo} of 3  ·  ${pageName.toUpperCase()}`;
-  const pw = doc.getTextWidth(pill) + 8;
-  k.fill('#34414e'); doc.roundedRect(158 - pw / 2, 8, pw, 7, 3.5, 3.5, 'F');
-  k.ink('#ffffff'); k.text(pill, 158, 12.6, { align: 'center' });
-  // score boxes
-  const bw = 44;
+  let tx = M;
+  if (R.crest) { try { doc.addImage(R.crest, 'PNG', M, 5, 15, 15); tx = M + 19; } catch { /* no crest */ } }
+  k.font(17, 'bold'); k.ink(INK);
+  k.text(R.title, tx, 12);
+  k.font(8.5); k.ink(MUTED);
+  k.text([R.subtitle, `${R.stage} report`, `page ${pageNo} of 3: ${pageName}`].filter(Boolean).join('  ·  '), tx, 18);
+  // Scores: plain, with a small two-colour team chip.
+  const bw = 46;
   [[R.us, R.score.us, R.colours.us], [R.them, R.score.them, R.colours.them]].forEach(([name, score, cols], i) => {
-    const x = PW - M - bw * 2 - 3 + i * (bw + 3);
-    k.box(x, 4, bw, 16, cols[0]);
-    if (cols[1]) k.box(x, 4, 1.6, 16, cols[1]);
-    k.ink(textOn(cols[0]));
-    k.font(7, 'bold'); k.text(k.fit(name.toUpperCase(), bw - 6), x + bw / 2, 9, { align: 'center' });
-    k.font(12, 'bold'); k.text(score, x + bw / 2, 16.5, { align: 'center' });
+    const x = PW - M - bw * 2 - 4 + i * (bw + 4);
+    k.box(x, 6, 2.2, 2.2, cols[0] || INK);
+    k.box(x + 2.2, 6, 2.2, 2.2, cols[1] || '#ffffff');
+    k.draw('#999999'); doc.setLineWidth(0.15); doc.rect(x, 6, 4.4, 2.2, 'S');
+    k.font(7.5, 'bold'); k.ink(MUTED); k.text(k.fit(name.toUpperCase(), bw - 7), x + 6, 8);
+    k.font(15, 'bold'); k.ink(INK); k.text(score, x, 17.5);
   });
+  k.draw(INK); doc.setLineWidth(0.8); doc.line(M, 23, PW - M, 23);
 }
 
 function footer(k, R, line) {
-  k.box(0, PH - 9, PW, 9, INK);
-  k.font(7.5); k.ink('#d9dee4');
-  k.text(line, M, PH - 3.6);
-  k.ink('#8d99a6');
-  k.text(`MSP Stats  ·  ${new Date().toLocaleString('en-IE', { dateStyle: 'medium', timeStyle: 'short' })}`, PW - M, PH - 3.6, { align: 'right' });
+  k.draw(INK); k.doc.setLineWidth(0.3); k.doc.line(M, PH - 9, PW - M, PH - 9);
+  k.font(7.5); k.ink(INK);
+  k.text(line, M, PH - 4.5);
+  k.ink(MUTED);
+  k.text(`MSP Stats  ·  ${new Date().toLocaleString('en-IE', { dateStyle: 'medium', timeStyle: 'short' })}`, PW - M, PH - 4.5, { align: 'right' });
 }
 
 // ---------- pitch drawing (vertical, kicker's / our goal at the bottom) ----------
@@ -160,7 +155,7 @@ function pitchOutline(k, ox, oy, s, cfg, opts = {}) {
   const P = (a, d) => [ox + a * s, top ? oy + d * s : oy + len * s - d * s];
   const { doc } = k;
   k.fill(GRASS); doc.rect(ox, oy, W * s, len * s, 'F');
-  k.draw('#9fb8a6'); doc.setLineWidth(0.25);
+  k.draw(PITCH_LINE); doc.setLineWidth(0.3);
   doc.rect(ox, oy, W * s, len * s, 'S');
   const hline = (d) => { if (d <= len) k.poly([P(0, d), P(W, d)]); };
   const lines = [13, 20, 45, 65, L / 2, L - 65, L - 45, L - 20, L - 13].filter((d, i, arr) => arr.indexOf(d) === i);
@@ -189,21 +184,22 @@ function pitchOutline(k, ox, oy, s, cfg, opts = {}) {
       const d = R2 * Math.sin(t);
       two.push(P(a, g === 0 ? d : L - d));
     }
-    k.draw('#d08a2a'); doc.setLineDashPattern([0.8, 0.8], 0); k.poly(two); doc.setLineDashPattern([], 0); k.draw('#9fb8a6');
+    k.draw(PITCH_LINE); doc.setLineDashPattern([0.9, 0.7], 0); k.poly(two); doc.setLineDashPattern([], 0);
   }
   return P;
 }
 
 function marker(k, kind, x, y, r = 1.3) {
   const { doc } = k;
-  doc.setLineWidth(0.35);
-  if (kind === 'kept') { k.fill(KEPT); k.draw('#0d4d20'); doc.circle(x, y, r, 'FD'); }
-  else if (kind === 'lost') { k.fill(LOST); k.draw('#7a1414'); doc.circle(x, y, r, 'FD'); }
-  else if (kind === 'out') { k.draw('#2b3138'); doc.setLineWidth(0.7); doc.line(x - r, y - r, x + r, y + r); doc.line(x - r, y + r, x + r, y - r); }
-  else if (kind === 'goal') { k.fill('#3ee07a'); k.draw('#063'); doc.circle(x, y, r * 1.25, 'FD'); k.draw('#1a9a4a'); doc.setLineWidth(0.45); doc.circle(x, y, r * 1.25 + 0.9, 'S'); }
-  else if (kind === 'two_point') { k.fill(ORANGE); k.draw('#1a9a4a'); doc.setLineWidth(0.7); doc.circle(x, y, r * 1.15, 'FD'); }
-  else if (kind === 'point') { k.fill('#3ee07a'); k.draw('#063'); doc.circle(x, y, r, 'FD'); }
-  else { k.draw(LOST); doc.setLineWidth(0.5); doc.circle(x, y, r, 'S'); } // wide / short / blocked
+  const EDGE = '#03301a';
+  doc.setLineWidth(0.3);
+  if (kind === 'kept') { k.fill(KEPT); k.draw(EDGE); doc.circle(x, y, r, 'FD'); }
+  else if (kind === 'lost') { k.fill(LOST); k.draw('#6e0c06'); doc.circle(x, y, r, 'FD'); }
+  else if (kind === 'out') { k.draw(INK); doc.setLineWidth(0.6); doc.line(x - r, y - r, x + r, y + r); doc.line(x - r, y + r, x + r, y - r); }
+  else if (kind === 'goal') { k.fill(KEPT); k.draw(EDGE); doc.circle(x, y, r * 1.2, 'FD'); doc.setLineWidth(0.4); doc.circle(x, y, r * 1.2 + 0.6, 'S'); }
+  else if (kind === 'two_point') { k.fill(ORANGE); k.draw(EDGE); doc.circle(x, y, r, 'FD'); }
+  else if (kind === 'point') { k.fill(KEPT); k.draw(EDGE); doc.circle(x, y, r, 'FD'); }
+  else { k.draw(LOST); doc.setLineWidth(0.5); doc.circle(x, y, r * 0.87, 'S'); } // wide / short / blocked: same overall size as a point
 }
 
 function legend(k, x, y, items) {
@@ -341,8 +337,7 @@ function pageShooting(k, R, scope, cfg) {
   tiles.forEach(([label, val], i) => {
     const x = M + (i % 2) * 52.5;
     const y = 30 + Math.floor(i / 2) * 19;
-    k.box(x, y, 51.5, 17, '#ffffff');
-    k.box(x, y, 1.5, 17, cUs);
+    k.draw(LINE); k.doc.setLineWidth(0.25); k.doc.rect(x, y, 51.5, 17, 'S');
     k.font(16, 'bold'); k.ink(INK); k.text(val, x + 5, y + 9.5);
     k.font(7); k.ink(MUTED); k.text(label.toUpperCase(), x + 5, y + 14.2);
   });
@@ -494,8 +489,10 @@ function pageHalves(k, R, scope, halves, cfg) {
 }
 
 // Build the whole document. Returns the jsPDF doc.
-export function makeReportPdf(JsPDF, meta, log, stage, cfg = CONFIG) {
+// crest: optional PNG data URL of the club crest for the page header.
+export function makeReportPdf(JsPDF, meta, log, stage, cfg = CONFIG, crest = null) {
   const R = buildReport(meta, log, stage, cfg);
+  R.crest = crest;
   const scope = stage === 'half' ? filterByHalf(activeEvents(log), 1) : activeEvents(log);
   const halves = R.cols.filter((c) => c.label !== 'Total').map((c) => [1, 2, 3, 4].find((h) => halfLabel(h) === c.label));
   R.lineupName = (num) => {
