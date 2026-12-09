@@ -317,7 +317,7 @@ button:active { transform: none; }
 .skpis.none { display: none; }
 .skpi { display: grid; gap: 2px; padding: 10px 12px; border-right: 1px solid var(--line); }
 .skpi:last-child { border-right: 0; }
-.skpi small { font-size: 12px; font-weight: 650; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.skpi small { font-size: 13px; font-weight: 650; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .skpi b { font-family: var(--num); font-size: 28px; font-weight: 800; letter-spacing: -.02em; font-variant-numeric: tabular-nums; line-height: 1.1; }
 .skpi em { font-style: normal; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .sbar { display: block; height: 6px; background: var(--miss); margin: 4px 0 2px; }
