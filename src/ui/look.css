@@ -228,3 +228,24 @@ button:active { transform: none; }
 .chip.named.on { background: var(--ink); color: #fff; }
 .chip.named.on small { background: #3ee07a; color: var(--ink); }
 .chip.named .nm.long { font-size: 12.5px !important; letter-spacing: -.01em; }
+
+/* Shot / outcome buttons (JJ, 2026-12-09): same tag idea as the player
+   buttons. Scores carry their value in a darker tag; misses are white
+   with a red rule; turnover is plain; undo is a quiet text button. */
+.out { white-space: nowrap; font-size: 15px; letter-spacing: -.005em; }
+.out.score { background: var(--score); border: 0; }
+.out[data-attack="point"], .out[data-attack="two_point"], .out[data-attack="goal"],
+.out[data-opp="point"], .out[data-opp="two_point"], .out[data-opp="goal"] {
+  display: grid; grid-template-columns: 26px minmax(0, 1fr); align-items: center; padding: 0 8px 0 0; }
+.out[data-attack="point"]::before, .out[data-opp="point"]::before { content: "1"; }
+.out[data-attack="two_point"]::before, .out[data-opp="two_point"]::before { content: "2"; }
+.out[data-attack="goal"]::before, .out[data-opp="goal"]::before { content: "3"; }
+.out[data-attack]::before, .out[data-opp]::before { display: grid; place-items: center; align-self: stretch; background: rgba(0,0,0,.28); font-size: 14px; font-weight: 800; }
+.out[data-attack="point"], .out[data-attack="two_point"], .out[data-attack="goal"],
+.out[data-opp="point"], .out[data-opp="two_point"], .out[data-opp="goal"] { line-height: 1; }
+.out.miss { background: #fff; border: 2px solid var(--miss); color: var(--miss); }
+.out.neutral { background: #fff; border: 2px solid var(--ink); color: var(--ink); }
+.out.neutral:active, .out.miss:active { background: var(--fill); }
+.undo { background: none !important; min-height: 32px; padding: 0 2px; align-self: flex-end; color: var(--muted); text-decoration: underline; text-underline-offset: 3px; font-weight: 600; }
+.undo:disabled { opacity: .35; }
+.out[data-attack="short"] { font-size: 14px; }
