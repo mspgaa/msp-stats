@@ -238,28 +238,50 @@ function rememberInList(id, name) {
   persist(saveList(id, S.lists[id]));
 }
 
+// Tapping the box shows the whole list with no keyboard (readonly). The
+// keyboard only comes up after "+ New …" is tapped (typing mode).
+const COMBO_NEW = { opposition: 'New team…', venue: 'New venue…' };
 function renderCombo(input) {
   const box = input.nextElementSibling;
   const id = input.dataset.list;
-  const q = input.value.trim();
+  const typing = !input.readOnly;
+  const q = typing ? input.value.trim() : '';
   const hits = searchList(S.lists[id], q);
-  const add = q && !isListed(S.lists[id], q) ? `<div class="combo-opt add" data-add="${esc(q)}">+ Add “${esc(q)}”</div>` : '';
-  const opts = hits.map((x) => `<div class="combo-opt" data-pick="${esc(x)}">${esc(x)}</div>`).join('') || (q ? '' : '<div class="combo-empty muted">Type a name to add it</div>');
-  box.innerHTML = add + opts + `<div class="combo-edit" data-edit-list>Edit this list…</div>`;
+  const cur = input.value.trim().toLowerCase();
+  const top = typing
+    ? (q && !isListed(S.lists[id], q) ? `<div class="combo-opt add" data-add="${esc(q)}">+ Add “${esc(q)}”</div>` : '')
+    : `<div class="combo-opt add" data-new>+ ${COMBO_NEW[id] || 'New…'}</div>`;
+  const opts = hits.map((x) => `<div class="combo-opt${x.toLowerCase() === cur ? ' on' : ''}" data-pick="${esc(x)}">${esc(x)}</div>`).join('')
+    || (typing ? (q ? '' : '<div class="combo-empty muted">Type a name</div>') : '<div class="combo-empty muted">Nothing saved yet</div>');
+  box.innerHTML = top + opts + `<div class="combo-edit" data-edit-list>Edit this list…</div>`;
   box.hidden = false;
 }
+function lockCombo(input) { input.readOnly = true; input.setAttribute('inputmode', 'none'); }
 for (const input of document.querySelectorAll('[data-list]')) {
   const box = input.nextElementSibling;
+  lockCombo(input);
   input.addEventListener('focus', () => renderCombo(input));
   input.addEventListener('input', () => renderCombo(input));
-  input.addEventListener('blur', () => setTimeout(() => { box.hidden = true; }, 120));
-  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); box.hidden = true; input.blur(); } });
-  // pointerdown + preventDefault keeps the keyboard up while picking.
-  box.addEventListener('pointerdown', (e) => {
+  input.addEventListener('blur', () => setTimeout(() => { if (document.activeElement !== input) { box.hidden = true; lockCombo(input); } }, 120));
+  input.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter') return;
     e.preventDefault();
+    rememberInList(input.dataset.list, input.value.trim());
+    box.hidden = true; input.blur();
+  });
+  // pointerdown + preventDefault keeps focus in the box while picking.
+  box.addEventListener('pointerdown', (e) => { e.preventDefault(); });
+  // click (not pointerdown) so iPad Safari allows the keyboard to open.
+  box.addEventListener('click', (e) => {
     const id = input.dataset.list;
-    const opt = e.target.closest('[data-pick],[data-add]');
     if (e.target.closest('[data-edit-list]')) { box.hidden = true; input.blur(); openSheet({ kind: 'list', id }); return; }
+    if (e.target.closest('[data-new]')) {
+      input.readOnly = false; input.setAttribute('inputmode', 'text');
+      input.value = ''; input.blur(); input.focus();
+      renderCombo(input);
+      return;
+    }
+    const opt = e.target.closest('[data-pick],[data-add]');
     if (!opt) return;
     if (opt.dataset.add) rememberInList(id, opt.dataset.add);
     input.value = opt.dataset.pick ?? opt.dataset.add;
@@ -325,6 +347,7 @@ $('#setupForm').addEventListener('submit', (e) => {
   const lineup = buildLineup(S.squad, S.picks);
   const problems = lineupProblems(lineup);
   if (problems.length) { banner(`Fix the team first: ${problems.join('. ')}`); return; }
+  if (!$('#fOpp').value.trim()) { banner('Pick the opposition first.'); $('#fOpp').focus(); return; }
   banner('');
   const details = {
     lineup,
