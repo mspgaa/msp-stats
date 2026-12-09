@@ -733,13 +733,21 @@ const tdot = (team) => `<i class="tdot ${team}" aria-hidden="true"></i>`;
 function tabs() {
   const t = [['attack', 'Attack']];
   if (S.meta.tracked.kickouts_ours) t.push(['ours', `${US} KO`]);
-  if (S.meta.tracked.kickouts_theirs) t.push(['theirs', `${esc(them())} KO`]);
+  if (S.meta.tracked.kickouts_theirs) t.push(['theirs', `${esc(themShort())} KO`]);
   return t;
 }
 
 // Team names: always MSP for us, the opposition's name for them.
 const US = CONFIG.TEAM_NAME;
 const them = () => S.meta?.opposition || 'Opposition';
+// Short form for tight spots (tabs, buttons, timeline): long names become
+// initials, e.g. Gerald Griffins -> GG, Newcastle West -> NW.
+function themShort() {
+  const name = them();
+  if (name.length <= CONFIG.SHORT_NAME_MAX) return name;
+  const words = name.split(/[\s/-]+/).map((w) => w.replace(/[^\p{L}]/gu, '')).filter(Boolean);
+  return words.length > 1 ? words.slice(0, 3).map((w) => w[0].toUpperCase()).join('') : name.slice(0, CONFIG.SHORT_NAME_MAX);
+}
 const names = () => ({ us: US, them: them() });
 
 const pct = (r) => (r.pct == null ? '–' : `${r.pct}%`);
@@ -832,8 +840,8 @@ function kickoutButtons(attr = 'data-ko') {
     <div class="outs two">
       <button class="out score" ${attr}="1-clean">${tdot('us')}${US} won clean</button>
       <button class="out score" ${attr}="1-break">${tdot('us')}${US} won break</button>
-      <button class="out miss" ${attr}="0-clean">${tdot('them')}${esc(them())} won clean</button>
-      <button class="out miss" ${attr}="0-break">${tdot('them')}${esc(them())} won break</button>
+      <button class="out miss" ${attr}="0-clean">${tdot('them')}${esc(themShort())} won clean</button>
+      <button class="out miss" ${attr}="0-break">${tdot('them')}${esc(themShort())} won break</button>
     </div>
     <div class="outs one"><button class="out out-play" ${attr}="0-out">✕ Out of play</button></div>`;
 }
@@ -1135,7 +1143,7 @@ function renderStrip() {
   const ticks = [];
   for (let m = 0; m * 60000 <= len; m += step) ticks.push(`<span class="tk" style="left:${X(m * 60000)}"><b>${m}'</b></span>`);
   const nowMs = Clock.elapsedMs(c, t);
-  el.innerHTML = `${box}<div class="tl"><span class="lab us">${esc(US)}</span><span class="lab them">${esc(them())}</span>
+  el.innerHTML = `${box}<div class="tl"><span class="lab us">${esc(US)}</span><span class="lab them">${esc(themShort())}</span>
     <div class="track"><span class="played" style="width:${X(nowMs)}"></span><span class="axis"></span>${ticks.join('')}${marks}<span class="now" style="left:${X(nowMs)}"></span></div></div>`;
 }
 setInterval(() => { if (!$('#live').hidden) renderStrip(); }, 5000);
@@ -1238,7 +1246,7 @@ function renderSheet() {
   } else if (sh.kind === 'card') {
     const ready = sh.colour && (sh.team === 'theirs' || sh.player != null);
     d.innerHTML = `<h2>Card</h2>
-      <div class="seg"><button data-card-team="ours" class="${sh.team === 'ours' ? 'on' : ''}">${tdot('us')}${US}</button><button data-card-team="theirs" class="${sh.team === 'theirs' ? 'on' : ''}">${tdot('them')}${esc(them())}</button></div>
+      <div class="seg"><button data-card-team="ours" class="${sh.team === 'ours' ? 'on' : ''}">${tdot('us')}${US}</button><button data-card-team="theirs" class="${sh.team === 'theirs' ? 'on' : ''}">${tdot('them')}${esc(themShort())}</button></div>
       ${cardColourButtons(sh.colour, 'data-card-colour')}
       <h3>${sh.team === 'ours' ? 'Who?' : 'Who? (optional)'}</h3>
       ${sh.team === 'ours' ? onFieldChips(sh.player) : oppNumberChips(sh.player, 'data-card-player')}
