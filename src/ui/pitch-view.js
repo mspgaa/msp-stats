@@ -81,10 +81,12 @@ export function createPitch(container, { onTap }) {
         if (s.x == null) continue;
         // Goal: big ringed marker. 2-pointer: point marker with an orange centre.
         const goal = s.outcome === 'goal';
-        const r = goal ? 2.1 : 1.5;
+        // Misses are drawn a little smaller so the red ring ends up the same
+        // overall size as a point (JJ, 2026-12-09).
+        const r = goal ? 1.8 : s.scored ? 1.5 : 1.3;
         el('circle', { cx: s.x, cy: s.y, r, class: s.scored ? 'shot-score' : 'shot-miss' }, marks);
-        if (goal) el('circle', { cx: s.x, cy: s.y, r: r + 1.1, class: 'shot-ring' }, marks);
-        if (s.outcome === 'two_point') el('circle', { cx: s.x, cy: s.y, r: 0.75, class: 'shot-two' }, marks);
+        if (goal) el('circle', { cx: s.x, cy: s.y, r: r + 0.9, class: 'shot-ring' }, marks);
+        if (s.outcome === 'two_point') el('circle', { cx: s.x, cy: s.y, r: 1.3, class: 'shot-two' }, marks);
       }
     } else {
       // Kickout zones: thirds across the pitch, depth lines from the kicking goal.
