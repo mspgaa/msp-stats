@@ -28,6 +28,9 @@
         <label>Competition
           <select id="fComp"><option>League</option><option>Championship</option><option>Challenge</option></select>
         </label>
+        <label>Half length
+          <select id="fHalf"><option value="20">20 min</option><option value="25">25 min</option><option value="30">30 min</option><option value="35">35 min</option></select>
+        </label>
         <label>Camera (VEO) position
           <select id="fCam">
             <option value="">Not set</option>
@@ -98,7 +101,7 @@
     <header class="topbar">
       <div class="clock">
         <span id="halfLabel" class="half"></span>
-        <button id="clockAdjust" class="time-btn" aria-label="Adjust the clock"><span id="clockTime" class="time"></span><small>adjust</small></button>
+        <button id="clockAdjust" class="time-btn" aria-label="Adjust the clock"><span id="clockTime" class="time"></span><small>adjust</small><small id="clockGone" class="gone"></small></button>
         <button id="clockToggle" class="small"></button>
         <button id="nextHalf" class="small">Next half</button>
       </div>
@@ -148,7 +151,7 @@
       <div class="stats-right">
         <h3>Timeline <small class="muted">green = ours, red = theirs</small></h3>
         <div id="statsTimeline"></div>
-        <h3>Shot map</h3>
+        <h3 id="statsMapHead">Shot map</h3>
         <div id="statsPitch" class="mini-pitch"></div>
         <div id="statsZones"></div>
       </div>

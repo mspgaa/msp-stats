@@ -11,6 +11,7 @@ export const FLAG_STATS = Object.freeze([
   { id: 'shots', label: 'Shots' },
   { id: 'kickouts_ours', label: `${CONFIG.TEAM_NAME} kickouts`, tracked: 'kickouts_ours' },
   { id: 'kickouts_theirs', label: 'Their kickouts', tracked: 'kickouts_theirs' },
+  { id: 'opp_shots', label: 'Their shots', tracked: 'opp_shots', optIn: true },
   { id: 'turnovers', label: 'Turnovers', tracked: 'turnovers', optIn: true },
   { id: 'cards', label: 'Cards' },
 ]);
@@ -40,6 +41,7 @@ export function eventStats(ev) {
   if (ev.type === 'kickout') return [ev.team === 'ours' ? 'kickouts_ours' : 'kickouts_theirs'];
   if (ev.type === 'card') return ['cards'];
   if (ev.type === 'turnover') return ['turnovers'];
+  if (ev.type === 'opp_shot') return ['opp_shots'];
   return [];
 }
 

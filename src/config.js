@@ -7,7 +7,8 @@ export const CONFIG = Object.freeze({
   // v2: added player_id, player_name, player_off, player_off_id columns
   // v3: card events; men_us, men_them (players on the pitch); unreliable ("not confident" flag)
   // v4: app_version column
-  DATA_FORMAT_VERSION: 4,
+  // v5: opp_shot events (opposition shots with x/y, no player); from_free set for them too
+  DATA_FORMAT_VERSION: 5,
 
   // The app's own version, shown on the menu and written into every match file.
   APP_VERSION: '1.1 alpha',
@@ -22,7 +23,9 @@ export const CONFIG = Object.freeze({
   PITCH: Object.freeze({ lengthM: 140, widthM: 85 }),
 
   // Match timing
+  // Default half length; each match can pick its own at setup (JJ, 2026-12-13).
   HALF_LENGTH_MIN: 35,
+  HALF_LENGTH_OPTIONS: Object.freeze([20, 25, 30, 35]),
   EXTRA_TIME_HALF_MIN: 10,
   SIN_BIN_MIN: 10,
   // Which cards send a player to the sin bin (red = off for the rest of the match).
@@ -72,10 +75,17 @@ export const CONFIG = Object.freeze({
     { id: 'shots', label: 'Shots + shot map', locked: true, default: true, available: true },
     { id: 'kickouts_ours', label: 'MSP kickouts', locked: false, default: true, available: true },
     { id: 'kickouts_theirs', label: 'Opposition kickouts', locked: false, default: true, available: true },
+    { id: 'opp_shots', label: 'Opposition shots + shot map', locked: false, default: true, available: true },
     { id: 'player_on_attacks', label: 'Player on every attack outcome', locked: false, default: true, available: true },
     { id: 'turnovers', label: 'Turnovers (won and lost)', locked: false, default: false, available: true },
   ]),
 });
+
+// The config for one match: its own half length (meta.halfMin) if set.
+export function matchConfig(meta, cfg = CONFIG) {
+  const m = Number(meta?.halfMin);
+  return m > 0 && m !== cfg.HALF_LENGTH_MIN ? { ...cfg, HALF_LENGTH_MIN: m } : cfg;
+}
 
 // Distance from the kicking goal where the long zone starts.
 export function longStartM(cfg = CONFIG) {

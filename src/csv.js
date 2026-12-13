@@ -38,7 +38,7 @@ export function eventsToCsv(log, cfg = CONFIG, lineup = [], played = {}, unrelia
       cfg.DATA_FORMAT_VERSION, cfg.APP_VERSION, ev.matchId, ev.id, ev.loggerId, ev.seq, ev.half,
       Math.round(ev.timeMs / 1000), matchMinute(ev.timeMs),
       ev.type, ev.outcome, ev.team, ev.player, ev.playerId, names.get(ev.playerId) ?? null, ev.offPlayer, ev.offPlayerId, round1(ev.x), round1(ev.y),
-      nums.get(ev.id) ?? null, ev.type === 'attack' ? (ev.fromFree ? 1 : 0) : null,
+      nums.get(ev.id) ?? null, ev.type === 'attack' || ev.type === 'opp_shot' ? (ev.fromFree ? 1 : 0) : null,
       zone?.depth, zone?.width, ev.delta, ev.deleted ? 1 : 0, ev.editedAt ? 1 : 0, men.us, men.them, eventUnreliable(ev, unreliable) ? 1 : 0,
     ].map(cell).join(',');
   });
@@ -68,6 +68,7 @@ export function matchHeader(meta, cfg = CONFIG) {
     half_lengths_played_ms: meta.clock?.played ?? {},
     sin_bin_min: cfg.SIN_BIN_MIN,
     two_point_arc_m: cfg.TWO_POINT_ARC_M,
+    half_length_min: Number(meta.halfMin) || cfg.HALF_LENGTH_MIN,
     exported_at: new Date().toISOString(),
   };
 }

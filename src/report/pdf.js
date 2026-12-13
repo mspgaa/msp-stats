@@ -1,14 +1,14 @@
-// Draws the manager report: 4 landscape A4 pages.
+// Draws the manager report: 4 landscape A4 pages (5 when their shots were tracked).
 //   1 Kickouts   2 Shooting   3 Half by half   4 Turnovers and cards
 // All the numbers come from report-data.js; this file only draws.
 // jsPDF is passed in, so the app can load it lazily (it's ~350 KB).
 
-import { CONFIG, longStartM } from '../config.js';
+import { CONFIG, longStartM, matchConfig } from '../config.js';
 import { filterByHalf, activeEvents } from '../log.js';
 import { halfLabel, matchMinute, halfLengthMs, elapsedMs } from '../clock.js';
 import { formatScore, kickoutSummary } from '../stats/index.js';
 import { outcomeDef } from '../events.js';
-import { buildReport, kickoutBattle, keptByDepth, shootingProfile, momentum, turnoverReport, cardList, strengthSplit, matchEndMs } from './report-data.js';
+import { buildReport, kickoutBattle, keptByDepth, shootingProfile, oppShootingProfile, momentum, turnoverReport, cardList, strengthSplit, matchEndMs } from './report-data.js';
 
 const PW = 297; // A4 landscape, mm
 const PH = 210;
@@ -126,7 +126,7 @@ function header(k, R, pageNo, pageName) {
   k.font(17, 'bold'); k.ink(INK);
   k.text(R.title, tx, 12);
   k.font(8.5); k.ink(MUTED);
-  k.text([R.subtitle, `${R.stage} report`, `page ${pageNo} of 4: ${pageName}`].filter(Boolean).join('  ·  '), tx, 18);
+  k.text([R.subtitle, `${R.stage} report`, `page ${pageNo} of ${R.pages ?? 4}: ${pageName}`].filter(Boolean).join('  ·  '), tx, 18);
   // Scores: plain, with a small two-colour team chip.
   const bw = 46;
   [[R.us, R.score.us, R.colours.us], [R.them, R.score.them, R.colours.them]].forEach(([name, score, cols], i) => {
@@ -362,34 +362,10 @@ function pageShooting(k, R, scope, cfg) {
   table(k, a, ['', ''], rows, { widths: [0.68, 0.32], rowH: 8.5 });
 
   // Shot map: half pitch, their goal at the top
-  a = panel(k, 118, 30, 124, 120, `${R.us} shot map`);
-  const { lengthM: L, widthM: W } = cfg.PITCH;
-  const shown = 68;
-  const s = Math.min(a.w / W, (a.h - 12) / shown);
-  const ox = a.x + (a.w - W * s) / 2;
-  // draw a full pitch flipped so their goal (y = L) is at the top, clipped to `shown` metres
-  const Pflip = pitchOutline(k, ox, a.y, s, cfg, { lengthShown: shown, flip: true });
-  const toPg = (x, y) => Pflip(x, L - y);
-  const order = { wide: 0, short: 0, blocked: 0, point: 1, two_point: 2, goal: 3 };
-  const shots = [...R.shots].filter((sh) => sh.x != null && L - sh.y <= shown).sort((p, q) => order[p.outcome] - order[q.outcome]);
-  for (const sh of shots) { const [px, py] = toPg(sh.x, sh.y); marker(k, sh.outcome, px, py, 1.6); }
-  const offMap = R.shots.filter((sh) => sh.x == null || L - sh.y > shown).length;
-  legend(k, a.x, a.y + shown * s + 6, [['goal', 'Goal'], ['two_point', '2-pointer'], ['point', 'Point'], ['wide', 'Miss (wide, short, blocked)']]);
-  if (offMap) { k.font(6.5); k.ink(MUTED); k.text(`${offMap} not shown (no spot or past 65 m)`, a.x + a.w, a.y + shown * s + 12, { align: 'right' }); }
+  shotMap(k, panel(k, 118, 30, 124, 120, `${R.us} shot map`), R.shots, cfg);
 
   // Distance bands
-  a = panel(k, 118, 154, 169, 41, 'Shooting by distance');
-  const max = Math.max(1, ...S.bands.map((b) => b.d));
-  S.bands.forEach((b, i) => {
-    const yy = a.y - 1 + i * 9.4;
-    k.font(8, 'bold'); k.ink(INK); k.text(b.label, a.x, yy + 3.6);
-    const bx = a.x + 26; const bw = a.w - 26 - 44;
-    k.box(bx, yy, (bw * b.d) / max, 5, '#d7dde3');
-    if (b.n) k.box(bx, yy, (bw * b.n) / max, 5, cUs);
-    k.font(8); k.ink(INK);
-    k.text(b.d ? `${b.n}/${b.d}  (${b.pct}%)` : '-', a.x + a.w - 16, yy + 3.6, { align: 'right' });
-    k.ink(MUTED); k.text(b.d ? `${b.points} pts` : '', a.x + a.w, yy + 3.6, { align: 'right' });
-  });
+  distanceBands(k, panel(k, 118, 154, 169, 41, 'Shooting by distance'), S.bands, cUs);
 
   // Scorers
   a = panel(k, 246, 30, 41, 120, 'Scorers');
@@ -405,6 +381,93 @@ function pageShooting(k, R, scope, cfg) {
   if (R.scorers.length > 8) { k.font(7); k.ink(MUTED); k.text(`+${R.scorers.length - 8} more`, a.x, a.y + 8 * 13 + 2); }
 
   footer(k, R, `Shooting: ${S.scores} scores from ${S.shots} shots (${pc(S.accuracy)})  ·  ${S.points} points  ·  ${S.ptsPerShot == null ? '-' : S.ptsPerShot.toFixed(2)} points per shot`);
+}
+
+// Half-pitch shot map in panel area a; shots in the attacking frame (target goal at y = L).
+function shotMap(k, a, shotsIn, cfg) {
+  const { lengthM: L, widthM: W } = cfg.PITCH;
+  const shown = 68;
+  const s = Math.min(a.w / W, (a.h - 12) / shown);
+  const ox = a.x + (a.w - W * s) / 2;
+  // draw a full pitch flipped so their goal (y = L) is at the top, clipped to `shown` metres
+  const Pflip = pitchOutline(k, ox, a.y, s, cfg, { lengthShown: shown, flip: true });
+  const toPg = (x, y) => Pflip(x, L - y);
+  const order = { wide: 0, short: 0, blocked: 0, point: 1, two_point: 2, goal: 3 };
+  const shots = [...shotsIn].filter((sh) => sh.x != null && L - sh.y <= shown).sort((p, q) => order[p.outcome] - order[q.outcome]);
+  for (const sh of shots) { const [px, py] = toPg(sh.x, sh.y); marker(k, sh.outcome, px, py, 1.6); }
+  const offMap = shotsIn.filter((sh) => sh.x == null || L - sh.y > shown).length;
+  legend(k, a.x, a.y + shown * s + 6, [['goal', 'Goal'], ['two_point', '2-pointer'], ['point', 'Point'], ['wide', 'Miss (wide, short, blocked)']]);
+  if (offMap) { k.font(6.5); k.ink(MUTED); k.text(`${offMap} not shown (no spot or past 65 m)`, a.x + a.w, a.y + shown * s + 12, { align: 'right' }); }
+}
+
+function distanceBands(k, a, bands, colour) {
+  const max = Math.max(1, ...bands.map((b) => b.d));
+  bands.forEach((b, i) => {
+    const yy = a.y - 1 + i * 9.4;
+    k.font(8, 'bold'); k.ink(INK); k.text(b.label, a.x, yy + 3.6);
+    const bx = a.x + 26; const bw = a.w - 26 - 44;
+    k.box(bx, yy, (bw * b.d) / max, 5, '#d7dde3');
+    if (b.n) k.box(bx, yy, (bw * b.n) / max, 5, colour);
+    k.font(8); k.ink(INK);
+    k.text(b.d ? `${b.n}/${b.d}  (${b.pct}%)` : '-', a.x + a.w - 16, yy + 3.6, { align: 'right' });
+    k.ink(MUTED); k.text(b.d ? `${b.points} pts` : '', a.x + a.w, yy + 3.6, { align: 'right' });
+  });
+}
+
+// ---------- opposition shooting (only when their shots were tracked) ----------
+// JJ, 2026-12-13: where they shot from, wides, no players.
+function pageOppShooting(k, R, scope, halves, cfg) {
+  const S = oppShootingProfile(scope, 'all', cfg);
+  const cThem = inkColour(R.colours.them);
+  const tiles = [
+    ['Points per shot', S.ptsPerShot == null ? '-' : S.ptsPerShot.toFixed(2)],
+    ['Shooting accuracy', pc(S.accuracy)],
+    ['Scores from shots', S.shots ? `${S.scores}/${S.shots}` : '-'],
+    ['Wides', S.shots ? String(S.wide) : '-'],
+  ];
+  tiles.forEach(([label, val], i) => {
+    const x = M + (i % 2) * 52.5;
+    const y = 30 + Math.floor(i / 2) * 19;
+    k.draw(LINE); k.doc.setLineWidth(0.25); k.doc.rect(x, y, 51.5, 17, 'S');
+    k.font(16, 'bold'); k.ink(INK); k.text(val, x + 5, y + 9.5);
+    k.font(7); k.ink(MUTED); k.text(label.toUpperCase(), x + 5, y + 14.2);
+  });
+
+  // Score from the +/- buttons (no spot) is still part of their score, so say so.
+  const fromShots = S.points;
+  const total = R.total.score.them.total;
+  let a = panel(k, M, 70, 104, 125, `${R.them} shooting`);
+  const rows = [
+    ['Shots', S.shots],
+    ['Scores', R.score.them],
+    ['Two-pointers (from attempts beyond 40 m)', S.twoPointers.d ? `${S.twoPointers.n}/${S.twoPointers.d}` : S.twoPointers.n || '-'],
+    ['Accuracy inside the arc', ndp(S.inside)],
+    ['Accuracy beyond the arc', ndp(S.outside)],
+    ['From play', ndp(S.fromPlay)],
+    ['From frees', ndp(S.fromFree)],
+    ['Wides', S.wide],
+    ['Dropped short', S.short],
+    ['Blocked or saved', S.blocked],
+  ];
+  if (total !== fromShots) rows.push(['Points with no shot logged (+ Score)', total - fromShots]);
+  table(k, a, ['', ''], rows, { widths: [0.68, 0.32], rowH: 8.5 });
+
+  shotMap(k, panel(k, 118, 30, 124, 120, `${R.them} shot map (shooting at our goal)`), S.shotList, cfg);
+  distanceBands(k, panel(k, 118, 154, 169, 41, 'Shooting by distance'), S.bands, cThem);
+
+  // By half
+  a = panel(k, 246, 30, 41, 120, 'By half');
+  halves.forEach((h, i) => {
+    const P = oppShootingProfile(scope, h, cfg);
+    const yy = a.y + i * 22;
+    k.font(8, 'bold'); k.ink(INK); k.text(halfLabel(h), a.x, yy + 3);
+    k.font(8);
+    k.text(`${P.scores}/${P.shots} scored`, a.x, yy + 8);
+    k.text(`${P.wide} wide${P.wide === 1 ? '' : 's'}`, a.x, yy + 12.5);
+    k.ink(MUTED); k.text(pc(P.accuracy), a.x + a.w, yy + 3, { align: 'right' });
+  });
+
+  footer(k, R, `${R.them} shooting: ${S.scores} scores from ${S.shots} shots (${pc(S.accuracy)})  ·  ${S.wide} wide${S.wide === 1 ? '' : 's'}  ·  ${S.ptsPerShot == null ? '-' : S.ptsPerShot.toFixed(2)} points per shot`);
 }
 
 // ---------- page 3: half by half ----------
@@ -462,12 +525,13 @@ function pageHalves(k, R, scope, halves, cfg) {
     ['Shots (scored)', ...per.map((p) => (p.sp.shots ? `${p.sp.shots} (${p.sp.scores})` : '-'))],
     ['Shooting accuracy', ...per.map((p) => pc(p.sp.accuracy))],
     ['Points per shot', ...per.map((p) => (p.sp.ptsPerShot == null ? '-' : p.sp.ptsPerShot.toFixed(2)))],
+    ...(R.tracked?.opp_shots ? [[`${R.them} shots (scored)`, ...cols.map((h) => { const o = oppShootingProfile(scope, h, cfg); return o.shots ? `${o.shots} (${o.scores})` : '-'; })]] : []),
     [`${R.us} kickouts kept`, ...per.map((p) => (R.tracked?.kickouts_ours === false ? 'n/t' : nd(p.kb.us.kept)))],
     [`${R.us} share of restarts`, ...per.map((p) => pc(p.kb.us.totalWon))],
     [R.tracked?.turnovers ? 'Turnovers won / lost' : 'Turnovers in attack', ...per.map((p) => (R.tracked?.turnovers ? `${p.to.won} / ${p.to.lost}` : p.to.inAttack))],
     [`Cards ${R.us} / ${R.them}`, ...per.map((p) => `${cardText(p.sum.cards.ours)} / ${cardText(p.sum.cards.theirs)}`)],
   ];
-  table(k, a, head, rows, { widths: [0.31, ...cols.map(() => 0.69 / cols.length)], rowH: 5.6 });
+  table(k, a, head, rows, { widths: [0.31, ...cols.map(() => 0.69 / cols.length)], rowH: rows.length > 10 ? 5.1 : 5.6 });
 
   // Big scores
   a = panel(k, 199, 30, 88, 88, 'Goals and 2-pointers');
@@ -595,7 +659,8 @@ function pageDiscipline(k, R, scope, halves, meta, stage, cfg) {
 
 // Build the whole document. Returns the jsPDF doc.
 // crest: optional PNG data URL of the club crest for the page header.
-export function makeReportPdf(JsPDF, meta, log, stage, cfg = CONFIG, crest = null) {
+export function makeReportPdf(JsPDF, meta, log, stage, cfgIn = CONFIG, crest = null) {
+  const cfg = matchConfig(meta, cfgIn); // this match's half length
   const R = buildReport(meta, log, stage, cfg);
   R.crest = crest;
   R.played = meta.clock?.played ?? {};
@@ -608,10 +673,14 @@ export function makeReportPdf(JsPDF, meta, log, stage, cfg = CONFIG, crest = nul
   const doc = new JsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
   doc.setProperties({ title: `${R.title} - ${R.stage} report`, creator: 'MSP Stats' });
   const k = kit(doc);
-  header(k, R, 1, 'Kickouts'); pageKickouts(k, R, scope, halves, cfg);
-  doc.addPage(); header(k, R, 2, 'Shooting'); pageShooting(k, R, scope, cfg);
-  doc.addPage(); header(k, R, 3, 'Half by half'); pageHalves(k, R, scope, halves, cfg);
-  doc.addPage(); header(k, R, 4, 'Turnovers and cards'); pageDiscipline(k, R, scope, halves, meta, stage, cfg);
+  const opp = !!meta.tracked?.opp_shots;
+  R.pages = opp ? 5 : 4;
+  let n = 1;
+  header(k, R, n, 'Kickouts'); pageKickouts(k, R, scope, halves, cfg);
+  doc.addPage(); header(k, R, ++n, 'Shooting'); pageShooting(k, R, scope, cfg);
+  if (opp) { doc.addPage(); header(k, R, ++n, `${R.them} shooting`); pageOppShooting(k, R, scope, halves, cfg); }
+  doc.addPage(); header(k, R, ++n, 'Half by half'); pageHalves(k, R, scope, halves, cfg);
+  doc.addPage(); header(k, R, ++n, 'Turnovers and cards'); pageDiscipline(k, R, scope, halves, meta, stage, cfg);
   return doc;
 }
 

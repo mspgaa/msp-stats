@@ -1,11 +1,11 @@
 // Wires the screen to the event log. The log is the only stored stats data;
 // score, stats and maps are rebuilt from it on every render.
 
-import { CONFIG } from '../config.js';
+import { CONFIG, matchConfig } from '../config.js';
 import { EVENT_TYPES, createEvent, describe, isShot, kickoutOutcome, kickoutWeWon, missingDetails, outcomeDef } from '../events.js';
 import { appendEvent, activeEvents, attackNumbers, deleteEvent, lastActive, nextSeq, sortEvents, updateEvent } from '../log.js';
 import * as Clock from '../clock.js';
-import { matchSummary, formatScore, shotList, oppScore, lastScore, cardState } from '../stats/index.js';
+import { matchSummary, formatScore, shotList, oppScore, lastScore, cardState, oppShotList, mirrored } from '../stats/index.js';
 import { matchResult, seasonSummary } from '../stats/season.js';
 import { eventsToCsv, matchHeader } from '../csv.js';
 import { deleteMatch, loadEvents, loadListRecord, loadMatches, loadSquad, saveEvent, saveList, saveMatch, saveSquad } from '../db.js';
@@ -37,6 +37,7 @@ const S = {
   mode: 'attack', // 'attack' | 'ours' | 'theirs'
   pending: blankPending(),
   filters: { half: 'all', source: 'all', player: 'all' },
+  statsMap: 'us', // stats screen shot map: 'us' or 'them'
   showSubs: false,
   moving: null, // id of an event being re-placed on the pitch
   recent: [], // [{ id, at }]
@@ -166,6 +167,8 @@ function showSetup(editing = null) {
   $('#fOpp').value = editing?.opposition ?? '';
   $('#fVenue').value = editing?.venue ?? '';
   $('#fCam').value = editing?.camera ?? '';
+  // Half length: this match's, else the last one picked on this iPad.
+  $('#fHalf').value = String(editing?.halfMin ?? (Number(localStorage.getItem('msp.halfMin')) || CONFIG.HALF_LENGTH_MIN));
   if (editing) $('#fComp').value = editing.competition;
   $('#fDate').value = editing?.date ?? localDate();
   if (editing) {
@@ -410,8 +413,10 @@ $('#setupForm').addEventListener('submit', async (e) => {
     venue: $('#fVenue').value.trim(),
     competition: $('#fComp').value,
     camera: $('#fCam').value,
+    halfMin: Number($('#fHalf').value) || CONFIG.HALF_LENGTH_MIN,
     tracked,
   };
+  try { localStorage.setItem('msp.halfMin', String(details.halfMin)); } catch { /* private mode */ }
   rememberInList('opposition', details.opposition);
   rememberInList('venue', details.venue);
   if (S.editingSetup && S.meta && notStarted()) {
@@ -436,6 +441,7 @@ $('#setupForm').addEventListener('submit', async (e) => {
     venue: $('#fVenue').value.trim(),
     competition: $('#fComp').value,
     camera: $('#fCam').value,
+    halfMin: details.halfMin,
     tracked,
     dir: 'right',
     clock: Clock.newClock(),
@@ -570,7 +576,7 @@ function pastSheetHtml() {
   const r = matchResult(meta, log);
   const pick = (kind, title, sub) => `<button class="${S.exportFile?.kind === kind ? 'on' : ''}" data-pick-file="${kind}"><b>${title}</b><small>${sub}</small></button>`;
   const stat = (label, v) => `<div class="kpi"><small>${label}</small><b>${v}</b></div>`;
-  return `<h2>v ${esc(meta.opposition || '?')} <span class="res ${r.result}">${r.result}</span></h2>
+  return `<div class="sheet-head"><button class="back" data-close>‹ Back</button><h2>v ${esc(meta.opposition || '?')} <span class="res ${r.result}">${r.result}</span></h2></div>
     <p class="muted">${esc(niceDate(meta.date, true))} · ${esc(meta.competition || '')}${meta.venue ? ` · ${esc(meta.venue)}` : ''}${meta.imported ? ' · imported' : ''}</p>
     <div class="kpis">${stat(US, formatScore(r.us))}${stat(esc(meta.opposition || 'Them'), formatScore(r.them))}
       ${stat('Scores / attacks', `${frac(sum.attacks.conversion)} <small>${pct(sum.attacks.conversion)}</small>`)}
@@ -683,7 +689,7 @@ const byId = (id) => S.log.find((e) => e.id === id);
 // Sin bin and sent off right now, from the log and the clock.
 function cardsNow() {
   const c = S.meta.clock;
-  return cardState(S.log, c.half, Clock.elapsedMs(c, now()), c.played);
+  return cardState(S.log, c.half, Clock.elapsedMs(c, now()), c.played, MC());
 }
 
 // Strip over the pitch: sin-bin countdowns and red cards, plus 15 v 14 etc.
@@ -738,6 +744,8 @@ const tdot = (team) => `<i class="tdot ${team}" aria-hidden="true"></i>`;
 
 function tabs() {
   const t = [['attack', 'Attack']];
+  // Their shots, with a spot (JJ, 2026-12-13). Kept next to Attack.
+  if (S.meta.tracked.opp_shots) t.push(['oppshot', `${esc(themShort())} shot`]);
   if (S.meta.tracked.kickouts_ours) t.push(['ours', `${US} KO`]);
   if (S.meta.tracked.kickouts_theirs) t.push(['theirs', `${esc(themShort())} KO`]);
   return t;
@@ -745,6 +753,8 @@ function tabs() {
 
 // Team names: always MSP for us, the opposition's name for them.
 const US = CONFIG.TEAM_NAME;
+// This match's config (its own half length).
+const MC = () => matchConfig(S.meta);
 const them = () => S.meta?.opposition || 'Opposition';
 // Short form for tight spots (tabs, buttons, timeline): long names become
 // initials, e.g. Gerald Griffins -> GG, Newcastle West -> NW.
@@ -841,6 +851,22 @@ ${S.subMode ? '' : `    <label class="toggle inline"><input type="checkbox" id="
     : `<div class="outs one">${btn('turnover', 'neutral')}</div>`}`}`;
 }
 
+// Their shots: spot + outcome, no player (JJ, 2026-12-13). A scored shot
+// goes straight onto their score, so the + Score sheet isn't needed.
+function oppShotPanel() {
+  const o = EVENT_TYPES.opp_shot.outcomes;
+  const btn = (k, cls) => `<button class="out ${cls}" data-oppshot="${k}">${o[k].label}</button>`;
+  const p = S.pending;
+  const sh = oppShotList(S.log);
+  const scored = sh.filter((x) => x.scored).length;
+  return `
+    <p class="hint">${p.x == null ? `Tap the pitch where ${esc(themShort())} shot from` : 'Spot set ✓ <button class="link" data-clear-spot>clear</button>'}</p>
+    <label class="toggle inline"><input type="checkbox" id="fromFree" ${p.fromFree ? 'checked' : ''}><span>From a free</span></label>
+    <div class="outs">${btn('point', 'score')}${btn('two_point', 'score')}${btn('goal', 'score')}</div>
+    <div class="outs">${btn('wide', 'miss')}${btn('short', 'miss')}${btn('blocked', 'miss')}</div>
+    <p class="muted small">No player needed. Scores go on ${esc(themShort())}'s score. ${sh.length ? `So far: ${scored} scored from ${sh.length} shots.` : ''}</p>`;
+}
+
 function kickoutButtons(attr = 'data-ko') {
   return `
     <div class="outs two">
@@ -886,7 +912,7 @@ function filtersHtml() {
   return `
     ${seg('half', [['all', 'Both halves'], [1, '1st'], [2, '2nd']])}
     ${seg('source', [['all', 'All shots'], ['play', 'Play'], ['free', 'Frees']])}
-    <select id="playerFilter" aria-label="Filter by player"><option value="all">All players</option>${players.map((p) => `<option value="${p}" ${String(f.player) === String(p) ? 'selected' : ''}>${esc(playerText(p))}</option>`).join('')}</select>`;
+    ${S.mode === 'oppshot' ? '' : `<select id="playerFilter" aria-label="Filter by player"><option value="all">All players</option>${players.map((p) => `<option value="${p}" ${String(f.player) === String(p) ? 'selected' : ''}>${esc(playerText(p))}</option>`).join('')}</select>`}`;
 }
 
 function render() {
@@ -897,6 +923,8 @@ function render() {
   $('#scoreUs').textContent = formatScore(sum.score.us);
   $('#scoreThem').textContent = formatScore(sum.score.them);
   $('#oppName').textContent = them();
+  // Tracking their shots: the badge opens the shot tab, so say Shot.
+  $('#oppScoreBtn .add-score').textContent = m.tracked?.opp_shots ? '+ Shot' : '+ Score';
   $('#usName').textContent = US;
   paintSwatch($('#swUs'), m.colours?.us ?? CONFIG.TEAM_COLOURS);
   paintSwatch($('#swThem'), m.colours?.them ?? CONFIG.OPP_COLOURS);
@@ -907,19 +935,22 @@ function render() {
   const [u1, u2] = m.colours?.us ?? CONFIG.TEAM_COLOURS;
   const [t1, t2] = m.colours?.them ?? CONFIG.OPP_COLOURS;
   Object.entries({ '--us1': u1, '--us2': u2, '--them1': t1, '--them2': t2 }).forEach(([k, v]) => live.style.setProperty(k, v));
-  $('#tabs').innerHTML = tabs().map(([k, l]) => `<button data-mode="${k}" class="${S.mode === k ? 'on' : ''}">${tdot(k === 'theirs' ? 'them' : 'us')}${l}</button>`).join('');
-  $('#panelBody').innerHTML = (S.mode === 'attack' ? attackPanel() : kickoutPanel())
+  $('#tabs').classList.toggle('four', tabs().length > 3);
+  $('#tabs').innerHTML = tabs().map(([k, l]) => `<button data-mode="${k}" class="${S.mode === k ? 'on' : ''}">${tdot(k === 'theirs' || k === 'oppshot' ? 'them' : 'us')}${l}</button>`).join('');
+  $('#panelBody').innerHTML = (S.mode === 'attack' ? attackPanel() : S.mode === 'oppshot' ? oppShotPanel() : kickoutPanel())
     + `<button id="undo" class="undo" ${lastActive(S.log) ? '' : 'disabled'}>Undo last</button>`;
   renderStatsView();
-  $('#filters').innerHTML = S.mode === 'attack' ? filtersHtml() : '';
+  $('#filters').innerHTML = S.mode === 'attack' || S.mode === 'oppshot' ? filtersHtml() : '';
   const arrow = m.dir === 'right' ? `${US} attack →` : `← ${US} attack`;
   $('#dirLabel').textContent = arrow;
 
-  const ko = S.mode === 'attack' ? null : sum[S.mode === 'ours' ? 'kickoutsOurs' : 'kickoutsTheirs'];
+  const shotMode = S.mode === 'attack' || S.mode === 'oppshot';
+  const ko = shotMode ? null : sum[S.mode === 'ours' ? 'kickoutsOurs' : 'kickoutsTheirs'];
   pitch.render({
     dir: m.dir,
-    mode: S.mode === 'attack' ? 'attack' : 'kickout',
-    shots: shotList(S.log, S.filters),
+    mode: shotMode ? 'attack' : 'kickout',
+    // Their shots sit at our goal end, as they happened (not turned round).
+    shots: S.mode === 'oppshot' ? oppShotList(S.log, S.filters) : shotList(S.log, S.filters),
     kickouts: activeEvents(S.log).filter((e) => e.type === 'kickout' && e.team === S.mode),
     koTeam: S.mode,
     koZones: ko?.zones ?? {},
@@ -998,6 +1029,13 @@ function renderStatsView() {
       ${row('Lost most', (s) => who(s.turnovers))}
     </table></div>`;
   }
+  if (m.tracked.opp_shots) {
+    html += `<h3>${tdot('them')}${esc(them())} shooting</h3><div class="scroll"><table class="stats-table">${head}
+      ${row('Scores / shots', (s) => cell(s.oppShots.all))}
+      ${row('From play / frees', (s) => `${frac(s.oppShots.fromPlay)} · ${frac(s.oppShots.fromFree)}`)}
+      ${row('Wides / short / blocked', (s) => `${s.oppShots.wides} / ${s.oppShots.short} / ${s.oppShots.blocked}`)}
+    </table></div>`;
+  }
   const cc = (k) => { const c = cols.at(-1).sum.cards[k]; return [['Y', c.yellow], ['B', c.black], ['R', c.red]].filter(([, n]) => n).map(([l, n]) => `${n}${l}`).join(' ') || 'none'; };
   if (activeEvents(S.log).some((e) => e.type === 'card')) html += `<p class="muted small">Cards: ${US} ${cc('ours')} · ${esc(them())} ${cc('theirs')}</p>`;
   if (m.tracked.kickouts_ours) {
@@ -1029,9 +1067,15 @@ function renderStatsView() {
 
   const played = m.clock?.played;
   const tlRows = ['scores', ...(m.tracked.kickouts_ours || m.tracked.kickouts_theirs ? ['kickouts'] : []), ...(m.tracked.turnovers ? ['turnovers'] : [])];
-  $('#statsTimeline').innerHTML = timelineSvg(timelineMarks(S.log, played), timelineHalves(S.log, m.clock.half, played), { rows: tlRows, names: names() });
+  $('#statsTimeline').innerHTML = timelineSvg(timelineMarks(S.log, played, MC()), timelineHalves(S.log, m.clock.half, played, MC()), { rows: tlRows, names: names() });
   if (!statsPitch) statsPitch = createPitch($('#statsPitch'), { onTap: () => {}, half: true });
-  statsPitch.render({ dir: 'right', mode: 'attack', shots: shotList(S.log), kickouts: [], koTeam: 'ours', koZones: {}, pending: null });
+  // Shot map: ours, or theirs turned round so their target goal is at the top too.
+  const mapThem = m.tracked.opp_shots && S.statsMap === 'them';
+  $('#statsMapHead').innerHTML = m.tracked.opp_shots
+    ? `Shot map <span class="seg small-seg"><button data-stats-map="us" class="${mapThem ? '' : 'on'}">${tdot('us')}${US}</button><button data-stats-map="them" class="${mapThem ? 'on' : ''}">${tdot('them')}${esc(themShort())}</button></span>`
+    : 'Shot map';
+  const mapShots = mapThem ? oppShotList(S.log).map((ev) => mirrored(ev)) : shotList(S.log);
+  statsPitch.render({ dir: 'right', mode: 'attack', shots: mapShots, kickouts: [], koTeam: 'ours', koZones: {}, pending: null });
   fitStats();
   // Again once the shot map and fonts have settled (iPad can lay out late).
   requestAnimationFrame(() => fitStats());
@@ -1101,15 +1145,17 @@ function setView(view) {
 // What the clock would show after a nudge (played time never goes below 0).
 function clockAfter(ms) {
   const c = S.meta.clock;
-  return `makes it ${Clock.formatCountdown(Math.max(0, Clock.elapsedMs(c, now()) + ms), c.half)}`;
+  return `makes it ${Clock.formatCountdown(Math.max(0, Clock.elapsedMs(c, now()) + ms), c.half, MC())}`;
 }
 
 function renderClock() {
   const c = S.meta.clock;
   $('#halfLabel').textContent = Clock.halfLabel(c.half);
-  const left = Clock.halfLengthMs(c.half) - Clock.elapsedMs(c, now());
-  $('#clockTime').textContent = Clock.formatCountdown(Clock.elapsedMs(c, now()), c.half);
+  const left = Clock.halfLengthMs(c.half, MC()) - Clock.elapsedMs(c, now());
+  $('#clockTime').textContent = Clock.formatCountdown(Clock.elapsedMs(c, now()), c.half, MC());
   $('#clockTime').classList.toggle('over', left < 0);
+  // Time gone in the half, counting up, small under the countdown (JJ, 2026-12-13).
+  $('#clockGone').textContent = `${Clock.formatDuration(Clock.elapsedMs(c, now()))} gone`;
   const sheetClock = $('#sheetClock');
   if (sheetClock) {
     sheetClock.textContent = $('#clockTime').textContent;
@@ -1122,7 +1168,7 @@ function renderClock() {
   $('#editMatch').hidden = !notStarted();
   // Time since each team last scored
   for (const [team, id] of [['ours', '#sinceUs'], ['theirs', '#sinceThem']]) {
-    const ms = Clock.msSince(lastScore(S.log, team), c, now(), undefined, c.played);
+    const ms = Clock.msSince(lastScore(S.log, team), c, now(), MC(), c.played);
     $(id).textContent = ms == null ? 'no score yet' : `last score ${Clock.formatDuration(ms)} ago`;
   }
   $('#idleNudge').hidden = !Clock.idleNudgeDue(c, S.lastActivity, now());
@@ -1138,6 +1184,7 @@ function shortLabel(ev) {
   if (ev.type === 'sub') return `${ev.player} for ${ev.offPlayer}`;
   if (ev.type === 'kickout') return `${ev.team === 'ours' ? US : 'Opp'} KO ${kickoutWeWon(ev) ? '✓' : '✗'}`;
   if (ev.type === 'opp_score') return `Opp ${def.short}${ev.delta > 0 ? '+' : '−'}`;
+  if (ev.type === 'opp_shot') return `Opp ${def.short}`;
   if (ev.type === 'card') return `${ev.team === 'ours' ? '' : 'Opp '}${def.short}${ev.player ? ` #${ev.player}` : ''}`;
   return `${def.short}${ev.player ? ` #${ev.player}` : ''}`;
 }
@@ -1153,6 +1200,10 @@ function stripMark(ev) {
     return { lane: 'us', kind };
   }
   if (ev.type === 'opp_score' && ev.delta > 0) return { lane: 'them', kind: ev.outcome === 'goal' ? 'score goal' : 'score' };
+  if (ev.type === 'opp_shot') {
+    const o = outcomeDef('opp_shot', ev.outcome);
+    return { lane: 'them', kind: o.score ? (o.score === 'goal' ? 'score goal' : 'score') : 'miss' };
+  }
   return null;
 }
 
@@ -1165,6 +1216,7 @@ function lastLabel(ev) {
   }
   if (ev.type === 'kickout') return { min, text: `${ev.team === 'ours' ? US : them()} kickout · ${kickoutWeWon(ev) ? `${US} won` : `${them()} won`}`, cls: kickoutWeWon(ev) ? 'score' : 'miss' };
   if (ev.type === 'opp_score') return { min, text: `${them()} ${def.label}${ev.delta > 0 ? '' : ' removed'}`, cls: 'neutral' };
+  if (ev.type === 'opp_shot') return { min, text: `${them()} · ${def.label}${ev.fromFree ? ' (free)' : ''}`, cls: 'neutral' };
   const nm = (n) => { const p = lineupEntry(S.meta?.lineup, n); return p ? surnameInitial(p.name) : `#${n}`; };
   if (ev.type === 'sub') return { min, text: `${nm(ev.player)} on for ${nm(ev.offPlayer)}${ev.outcome === 'blood' ? ' (blood)' : ''}`, cls: 'neutral' };
   if (ev.type === 'card') return { min, text: `${def.label}: ${ev.team === 'ours' ? (ev.player != null ? nm(ev.player) : US) : `${them()}${ev.player != null ? ` #${ev.player}` : ''}`}`, cls: 'neutral' };
@@ -1177,7 +1229,7 @@ function renderStrip() {
   if (!el || !S.meta) return;
   const c = S.meta.clock;
   const t = now();
-  const len = Math.max(Clock.halfLengthMs(c.half), Clock.elapsedMs(c, t));
+  const len = Math.max(Clock.halfLengthMs(c.half, MC()), Clock.elapsedMs(c, t));
   const X = (ms) => `${Math.min(100, (ms / len) * 100).toFixed(2)}%`;
   const last = lastActive(S.log);
   const fresh = last && S.recent.find((r) => r.id === last.id);
@@ -1271,6 +1323,9 @@ function renderSheetBody() {
       body = `<div class="outs wrap">${Object.entries(o).map(([k, v]) => `<button class="out ${ev.outcome === k ? 'on' : ''}" data-set-outcome="${k}">${v.label}</button>`).join('')}</div>
         <h3>Player</h3>${playerChips(ev.player, 'data-set-player')}
         <label class="toggle inline"><input type="checkbox" data-set-free ${ev.fromFree ? 'checked' : ''}><span>From a free</span></label>`;
+    } else if (ev.type === 'opp_shot') {
+      body = `<div class="outs wrap">${Object.entries(o).map(([k, v]) => `<button class="out ${ev.outcome === k ? 'on' : ''}" data-set-opp-shot="${k}">${v.label}</button>`).join('')}</div>
+        <label class="toggle inline"><input type="checkbox" data-set-free ${ev.fromFree ? 'checked' : ''}><span>From a free</span></label>`;
     } else if (ev.type === 'kickout') {
       body = kickoutButtons('data-set-ko');
     } else if (ev.type === 'turnover') {
@@ -1280,7 +1335,7 @@ function renderSheetBody() {
       body = `${cardColourButtons(ev.outcome, 'data-set-card')}
         <h3>Player</h3>${ev.team === 'ours' ? playerChips(ev.player, 'data-set-player') : oppNumberChips(ev.player, 'data-set-player')}`;
     }
-    const canMove = ev.type === 'attack' || ev.type === 'kickout';
+    const canMove = ev.type === 'attack' || ev.type === 'kickout' || ev.type === 'opp_shot';
     d.innerHTML = `<h2>${esc(describe(ev, names()))}</h2>
       <p class="muted">${esc(Clock.halfLabel(ev.half))}, ${Clock.matchMinute(ev.timeMs)} min${nums.get(ev.id) ? ` · attack ${nums.get(ev.id)}` : ''}${ev.x == null && canMove ? ' · no spot yet' : ''}</p>
       ${body}
@@ -1299,7 +1354,7 @@ function renderSheetBody() {
     const gaps = sortEvents(activeEvents(S.log)).filter((ev) => ev.half === c.half && missingDetails(ev, S.meta.tracked).length);
     // Forgot to pause at the whistle? The half's length feeds sin-bin times and reports.
     const ran = Clock.elapsedMs(c, now());
-    const long = ran > Clock.halfLengthMs(c.half) + 8 * 60000;
+    const long = ran > Clock.halfLengthMs(c.half, MC()) + 8 * 60000;
     d.innerHTML = `<h2>End of ${esc(Clock.halfLabel(c.half))}</h2>
       ${long ? `<p class="warn">The clock says this half ran ${Clock.formatDuration(ran)}. If it was left running after the whistle, Cancel, then tap the clock time to set it right first.</p>` : ''}
       ${gaps.length ? `<p>${gaps.length} event${gaps.length > 1 ? 's are' : ' is'} missing details. Tap to fill in, or carry on.</p><div class="ev-list gaps">${gaps.map((ev) => eventLine(ev, nums)).join('')}</div>` : '<p>No missing details. ✓</p>'}
@@ -1375,13 +1430,14 @@ function renderSheetBody() {
       <p class="muted">Match it to the referee. ${Clock.isRunning(c) ? 'The clock keeps running while you adjust.' : 'The clock is stopped.'}</p>
       <div class="clock-adjust">
         ${adj(60000, '−1 min')}${adj(10000, '−10 s')}
-        <div class="now"><small>${esc(Clock.halfLabel(c.half))}</small><b id="sheetClock">${Clock.formatCountdown(Clock.elapsedMs(c, now()), c.half)}</b></div>
+        <div class="now"><small>${esc(Clock.halfLabel(c.half))}</small><b id="sheetClock">${Clock.formatCountdown(Clock.elapsedMs(c, now()), c.half, MC())}</b></div>
         ${adj(-10000, '+10 s')}${adj(-60000, '+1 min')}
       </div>
       <div class="row end"><button class="primary" data-close>Done</button></div>`;
   } else if (sh.kind === 'export') {
     const pick = (kind, title, sub) => `<button class="${S.exportFile?.kind === kind ? 'on' : ''}" data-pick-file="${kind}"><b>${title}</b><small>${sub}</small></button>`;
-    d.innerHTML = `<h2>Export</h2>
+    // Back button at the top too (JJ, 2026-12-13: needed a way out of Export).
+    d.innerHTML = `<div class="sheet-head"><button class="back" data-close>‹ Back to match</button><h2>Export</h2></div>
       <p class="muted">1. Pick what to save. 2. Tap <b>Save file</b>.</p>
       <div class="export-list">
         ${pick('half', 'Half-time report', 'PDF for the manager, 1st half')}
@@ -1391,7 +1447,7 @@ function renderSheetBody() {
       ${saveBoxHtml()}
       ${flagsHtml(statsHalves())}
       <p class="muted">${S.meta.exportedAt ? `Match data last saved ${new Date(S.meta.exportedAt).toLocaleTimeString()}.` : 'Match data not saved yet.'}</p>
-      <div class="row end"><button class="push-left" data-to-menu>Main menu (match stays open)</button><button data-close>Close</button></div>`;
+      <div class="row end"><button class="push-left" data-to-menu>Main menu (match stays open)</button><button data-close>Cancel</button></div>`;
   }
 }
 
@@ -1452,7 +1508,7 @@ async function prepareFile(kind) {
       const played = c && ctx.meta.status === 'live' ? { ...(c.played ?? {}), [c.half]: Clock.elapsedMs(c, now()) } : (c?.played ?? {});
       const meta = { ...ctx.meta, exportedAt: now(), clock: { ...c, played } };
       data = zipFiles([
-        { name: `${slug}_events.csv`, text: eventsToCsv(ctx.log, CONFIG, ctx.meta.lineup ?? [], played, ctx.meta.unreliable) },
+        { name: `${slug}_events.csv`, text: eventsToCsv(ctx.log, matchConfig(ctx.meta), ctx.meta.lineup ?? [], played, ctx.meta.unreliable) },
         { name: `${slug}_header.json`, text: JSON.stringify(matchHeader(meta), null, 2) },
       ]);
       name = `${slug}_match.zip`; type = 'application/zip';
@@ -1535,7 +1591,7 @@ document.addEventListener('click', (e) => {
   const inSheet = !!b.closest('#sheet');
   const editing = inSheet && S.sheet?.kind === 'edit' ? byId(S.sheet.id) : null;
   // Nothing is logged while the clock is stopped (corrections to their score are fine).
-  const logs = d.attack || d.to || d.ko || (d.opp && Number(d.delta) > 0) || (d.fieldPlayer && S.subMode?.onId) || d.cardLog !== undefined;
+  const logs = d.attack || d.oppshot || d.to || d.ko || (d.opp && Number(d.delta) > 0) || (d.fieldPlayer && S.subMode?.onId) || d.cardLog !== undefined;
   if (logs && !Clock.isRunning(S.meta.clock)) { clockReminder(); return; }
   // A double tap on a logging button must not log twice (found in testing).
   if (logs) {
@@ -1582,6 +1638,11 @@ document.addEventListener('click', (e) => {
     render();
     // A shot with no player picked: ask who took it (players on the pitch now).
     if (p.player == null && (shot || S.meta.tracked?.player_on_attacks !== false)) openSheet({ kind: 'scorer', id: ev.id });
+  } else if (d.oppshot) {
+    const p = S.pending;
+    logEvent({ type: 'opp_shot', outcome: d.oppshot, x: p.x, y: p.y, fromFree: p.fromFree });
+    S.pending = blankPending();
+    render();
   } else if (d.to) {
     const p = S.pending;
     const ev = logEvent({ type: 'turnover', outcome: d.to, player: p.player });
@@ -1593,7 +1654,10 @@ document.addEventListener('click', (e) => {
     logEvent({ type: 'kickout', team: S.mode, outcome: kickoutOutcome(S.mode, we === '1', contest), x: S.pending.x, y: S.pending.y });
     S.pending = blankPending();
     render();
-  } else if (b.id === 'oppScoreBtn') openSheet({ kind: 'opp' });
+  } else if (b.id === 'oppScoreBtn') {
+    // Tracking their shots: their score comes from the shot tab instead.
+    if (S.meta.tracked?.opp_shots) { S.mode = 'oppshot'; S.pending = blankPending(); render(); } else openSheet({ kind: 'opp' });
+  }
   else if (d.opp) {
     const delta = Number(d.delta);
     const s = oppScore(S.log);
@@ -1613,7 +1677,7 @@ document.addEventListener('click', (e) => {
     S.meta = { ...S.meta, clock: Clock.isRunning(c) ? Clock.stop(c, now()) : Clock.start(c, now()) };
     S.lastActivity = now();
     // Restarting a half whose time is up: usually the next half should have been started.
-    if (Clock.isRunning(S.meta.clock) && Clock.elapsedMs(c, now()) >= Clock.halfLengthMs(c.half) && c.half < Clock.HALVES.length) {
+    if (Clock.isRunning(S.meta.clock) && Clock.elapsedMs(c, now()) >= Clock.halfLengthMs(c.half, MC()) && c.half < Clock.HALVES.length) {
       banner(`${Clock.halfLabel(c.half)} time is up. New half? Pause and tap Next half first.`);
       setTimeout(() => banner(''), 6000);
     }
@@ -1640,15 +1704,17 @@ document.addEventListener('click', (e) => {
   else if (b.id === 'editMatch' && notStarted()) showSetup(S.meta);
   else if (d.recent) openSheet({ kind: 'edit', id: d.recent });
   else if (d.filter) { S.filters[d.filter] = d.value; render(); }
+  else if (d.statsMap) { S.statsMap = d.statsMap; renderStatsView(); }
   // dialog buttons
   else if (d.close !== undefined) closeSheet();
   else if (d.edit) openSheet({ kind: 'edit', id: d.edit });
   else if (editing && d.setOutcome) patchEvent(editing.id, { outcome: d.setOutcome, fromFree: EVENT_TYPES.attack.outcomes[d.setOutcome].shot && editing.fromFree });
   else if (editing && d.setPlayer) { const n = Number(d.setPlayer); const player = editing.player === n ? null : n; patchEvent(editing.id, { player, playerId: player == null || editing.team === 'theirs' ? null : playerIdFor(player) }); }
+  else if (editing && d.setOppShot) patchEvent(editing.id, { outcome: d.setOppShot });
   else if (editing && d.setKo) { const [we, contest] = d.setKo.split('-'); patchEvent(editing.id, { outcome: kickoutOutcome(editing.team, we === '1', contest) }); }
   else if (editing && d.move !== undefined) {
     S.moving = editing.id;
-    S.mode = editing.type === 'kickout' ? editing.team : 'attack';
+    S.mode = editing.type === 'kickout' ? editing.team : editing.type === 'opp_shot' ? 'oppshot' : 'attack';
     closeSheet();
     render();
     banner('Tap the pitch to place it.');

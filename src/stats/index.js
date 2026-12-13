@@ -10,6 +10,7 @@ import { shotSummary } from './shots.js';
 import { kickoutSummary } from './kickouts.js';
 import { cardCounts } from './cards.js';
 import { turnoverSummary } from './turnovers.js';
+import { oppShotSummary } from './opp-shots.js';
 
 export function matchSummary(log, tracked = {}, half = 'all', cfg = CONFIG) {
   const events = filterByHalf(activeEvents(log), half);
@@ -21,6 +22,8 @@ export function matchSummary(log, tracked = {}, half = 'all', cfg = CONFIG) {
     kickoutsTheirs: tracked.kickouts_theirs === false ? null : kickoutSummary(events, 'theirs', 'all', cfg),
     cards: cardCounts(events),
     turnovers: tracked.turnovers ? turnoverSummary(events) : null,
+    // Older matches never had it: null, never zero.
+    oppShots: tracked.opp_shots ? oppShotSummary(events) : null,
   };
 }
 
@@ -30,3 +33,4 @@ export { shotList, shotSummary } from './shots.js';
 export { kickoutSummary } from './kickouts.js';
 export { cardState, menAt, cardCounts } from './cards.js';
 export { turnoverSummary } from './turnovers.js';
+export { oppShotList, oppShotSummary, mirrored, oppShotScored } from './opp-shots.js';

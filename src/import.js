@@ -123,6 +123,7 @@ export function headerToMeta(h, cfg = CONFIG) {
     venue: h.venue ?? '',
     competition: h.competition ?? 'League',
     camera: h.camera_position ?? '',
+    ...(Number(h.half_length_min) > 0 ? { halfMin: Number(h.half_length_min) } : {}),
     tracked: h.tracked ?? {},
     unreliable: h.unreliable ?? {},
     lineup: h.lineup ?? [],
