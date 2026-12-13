@@ -118,3 +118,23 @@ test('describe and flags', () => {
   assert.equal(oppShotList(log, { half: 1 }).length, 2);
   assert.equal(oppShotList(log, { source: 'free' }).length, 1);
 });
+
+// Half length per match (JJ, 2026-12-13: "30 mins a half").
+import { matchConfig } from '../src/config.js';
+import { formatCountdown, halfLengthMs, matchMs } from '../src/clock.js';
+import { matchHeader } from '../src/csv.js';
+import { headerToMeta } from '../src/import.js';
+
+test('half length: per match, 35 by default', () => {
+  assert.equal(matchConfig({}).HALF_LENGTH_MIN, 35);
+  const cfg = matchConfig({ halfMin: 30 });
+  assert.equal(halfLengthMs(1, cfg), 30 * 60000);
+  assert.equal(halfLengthMs(3, cfg), CONFIG.EXTRA_TIME_HALF_MIN * 60000);
+  assert.equal(formatCountdown(0, 1, cfg), '30:00');
+  assert.equal(formatCountdown(31 * 60000, 2, cfg), '-1:00');
+  assert.equal(matchMs(2, 0, {}, cfg), 30 * 60000);
+  const h = matchHeader({ id: 'm', halfMin: 30, tracked: {} });
+  assert.equal(h.half_length_min, 30);
+  assert.equal(headerToMeta(h).halfMin, 30);
+  assert.equal(matchHeader({ id: 'm', tracked: {} }).half_length_min, 35);
+});

@@ -485,3 +485,6 @@ input::placeholder { color: #9a9a9f; font-weight: 400; }
 .sheet-head h2 { margin: 0; }
 /* Four tabs (Attack, their shot, two kickouts): tighter, long names wrap to two lines */
 .tabs.four button { padding: 0 3px; font-size: 14px; white-space: normal; line-height: 1.1; text-overflow: clip; letter-spacing: -.01em; }
+/* Time gone in the half, small under the countdown (2026-12-13) */
+.topbar .time-btn { flex-wrap: wrap; row-gap: 0; max-width: 150px; }
+.time-btn small.gone { flex-basis: 100%; border: 0; font-size: 11px; font-weight: 600; color: var(--muted); text-align: left; line-height: 1; margin-top: -2px; font-variant-numeric: tabular-nums; }

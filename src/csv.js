@@ -68,6 +68,7 @@ export function matchHeader(meta, cfg = CONFIG) {
     half_lengths_played_ms: meta.clock?.played ?? {},
     sin_bin_min: cfg.SIN_BIN_MIN,
     two_point_arc_m: cfg.TWO_POINT_ARC_M,
+    half_length_min: Number(meta.halfMin) || cfg.HALF_LENGTH_MIN,
     exported_at: new Date().toISOString(),
   };
 }

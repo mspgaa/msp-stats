@@ -1,7 +1,7 @@
 // Wires the screen to the event log. The log is the only stored stats data;
 // score, stats and maps are rebuilt from it on every render.
 
-import { CONFIG } from '../config.js';
+import { CONFIG, matchConfig } from '../config.js';
 import { EVENT_TYPES, createEvent, describe, isShot, kickoutOutcome, kickoutWeWon, missingDetails, outcomeDef } from '../events.js';
 import { appendEvent, activeEvents, attackNumbers, deleteEvent, lastActive, nextSeq, sortEvents, updateEvent } from '../log.js';
 import * as Clock from '../clock.js';
@@ -167,6 +167,8 @@ function showSetup(editing = null) {
   $('#fOpp').value = editing?.opposition ?? '';
   $('#fVenue').value = editing?.venue ?? '';
   $('#fCam').value = editing?.camera ?? '';
+  // Half length: this match's, else the last one picked on this iPad.
+  $('#fHalf').value = String(editing?.halfMin ?? (Number(localStorage.getItem('msp.halfMin')) || CONFIG.HALF_LENGTH_MIN));
   if (editing) $('#fComp').value = editing.competition;
   $('#fDate').value = editing?.date ?? localDate();
   if (editing) {
@@ -411,8 +413,10 @@ $('#setupForm').addEventListener('submit', async (e) => {
     venue: $('#fVenue').value.trim(),
     competition: $('#fComp').value,
     camera: $('#fCam').value,
+    halfMin: Number($('#fHalf').value) || CONFIG.HALF_LENGTH_MIN,
     tracked,
   };
+  try { localStorage.setItem('msp.halfMin', String(details.halfMin)); } catch { /* private mode */ }
   rememberInList('opposition', details.opposition);
   rememberInList('venue', details.venue);
   if (S.editingSetup && S.meta && notStarted()) {
@@ -437,6 +441,7 @@ $('#setupForm').addEventListener('submit', async (e) => {
     venue: $('#fVenue').value.trim(),
     competition: $('#fComp').value,
     camera: $('#fCam').value,
+    halfMin: details.halfMin,
     tracked,
     dir: 'right',
     clock: Clock.newClock(),
@@ -684,7 +689,7 @@ const byId = (id) => S.log.find((e) => e.id === id);
 // Sin bin and sent off right now, from the log and the clock.
 function cardsNow() {
   const c = S.meta.clock;
-  return cardState(S.log, c.half, Clock.elapsedMs(c, now()), c.played);
+  return cardState(S.log, c.half, Clock.elapsedMs(c, now()), c.played, MC());
 }
 
 // Strip over the pitch: sin-bin countdowns and red cards, plus 15 v 14 etc.
@@ -748,6 +753,8 @@ function tabs() {
 
 // Team names: always MSP for us, the opposition's name for them.
 const US = CONFIG.TEAM_NAME;
+// This match's config (its own half length).
+const MC = () => matchConfig(S.meta);
 const them = () => S.meta?.opposition || 'Opposition';
 // Short form for tight spots (tabs, buttons, timeline): long names become
 // initials, e.g. Gerald Griffins -> GG, Newcastle West -> NW.
@@ -1060,7 +1067,7 @@ function renderStatsView() {
 
   const played = m.clock?.played;
   const tlRows = ['scores', ...(m.tracked.kickouts_ours || m.tracked.kickouts_theirs ? ['kickouts'] : []), ...(m.tracked.turnovers ? ['turnovers'] : [])];
-  $('#statsTimeline').innerHTML = timelineSvg(timelineMarks(S.log, played), timelineHalves(S.log, m.clock.half, played), { rows: tlRows, names: names() });
+  $('#statsTimeline').innerHTML = timelineSvg(timelineMarks(S.log, played, MC()), timelineHalves(S.log, m.clock.half, played, MC()), { rows: tlRows, names: names() });
   if (!statsPitch) statsPitch = createPitch($('#statsPitch'), { onTap: () => {}, half: true });
   // Shot map: ours, or theirs turned round so their target goal is at the top too.
   const mapThem = m.tracked.opp_shots && S.statsMap === 'them';
@@ -1138,15 +1145,17 @@ function setView(view) {
 // What the clock would show after a nudge (played time never goes below 0).
 function clockAfter(ms) {
   const c = S.meta.clock;
-  return `makes it ${Clock.formatCountdown(Math.max(0, Clock.elapsedMs(c, now()) + ms), c.half)}`;
+  return `makes it ${Clock.formatCountdown(Math.max(0, Clock.elapsedMs(c, now()) + ms), c.half, MC())}`;
 }
 
 function renderClock() {
   const c = S.meta.clock;
   $('#halfLabel').textContent = Clock.halfLabel(c.half);
-  const left = Clock.halfLengthMs(c.half) - Clock.elapsedMs(c, now());
-  $('#clockTime').textContent = Clock.formatCountdown(Clock.elapsedMs(c, now()), c.half);
+  const left = Clock.halfLengthMs(c.half, MC()) - Clock.elapsedMs(c, now());
+  $('#clockTime').textContent = Clock.formatCountdown(Clock.elapsedMs(c, now()), c.half, MC());
   $('#clockTime').classList.toggle('over', left < 0);
+  // Time gone in the half, counting up, small under the countdown (JJ, 2026-12-13).
+  $('#clockGone').textContent = `${Clock.formatDuration(Clock.elapsedMs(c, now()))} gone`;
   const sheetClock = $('#sheetClock');
   if (sheetClock) {
     sheetClock.textContent = $('#clockTime').textContent;
@@ -1159,7 +1168,7 @@ function renderClock() {
   $('#editMatch').hidden = !notStarted();
   // Time since each team last scored
   for (const [team, id] of [['ours', '#sinceUs'], ['theirs', '#sinceThem']]) {
-    const ms = Clock.msSince(lastScore(S.log, team), c, now(), undefined, c.played);
+    const ms = Clock.msSince(lastScore(S.log, team), c, now(), MC(), c.played);
     $(id).textContent = ms == null ? 'no score yet' : `last score ${Clock.formatDuration(ms)} ago`;
   }
   $('#idleNudge').hidden = !Clock.idleNudgeDue(c, S.lastActivity, now());
@@ -1220,7 +1229,7 @@ function renderStrip() {
   if (!el || !S.meta) return;
   const c = S.meta.clock;
   const t = now();
-  const len = Math.max(Clock.halfLengthMs(c.half), Clock.elapsedMs(c, t));
+  const len = Math.max(Clock.halfLengthMs(c.half, MC()), Clock.elapsedMs(c, t));
   const X = (ms) => `${Math.min(100, (ms / len) * 100).toFixed(2)}%`;
   const last = lastActive(S.log);
   const fresh = last && S.recent.find((r) => r.id === last.id);
@@ -1345,7 +1354,7 @@ function renderSheetBody() {
     const gaps = sortEvents(activeEvents(S.log)).filter((ev) => ev.half === c.half && missingDetails(ev, S.meta.tracked).length);
     // Forgot to pause at the whistle? The half's length feeds sin-bin times and reports.
     const ran = Clock.elapsedMs(c, now());
-    const long = ran > Clock.halfLengthMs(c.half) + 8 * 60000;
+    const long = ran > Clock.halfLengthMs(c.half, MC()) + 8 * 60000;
     d.innerHTML = `<h2>End of ${esc(Clock.halfLabel(c.half))}</h2>
       ${long ? `<p class="warn">The clock says this half ran ${Clock.formatDuration(ran)}. If it was left running after the whistle, Cancel, then tap the clock time to set it right first.</p>` : ''}
       ${gaps.length ? `<p>${gaps.length} event${gaps.length > 1 ? 's are' : ' is'} missing details. Tap to fill in, or carry on.</p><div class="ev-list gaps">${gaps.map((ev) => eventLine(ev, nums)).join('')}</div>` : '<p>No missing details. ✓</p>'}
@@ -1421,7 +1430,7 @@ function renderSheetBody() {
       <p class="muted">Match it to the referee. ${Clock.isRunning(c) ? 'The clock keeps running while you adjust.' : 'The clock is stopped.'}</p>
       <div class="clock-adjust">
         ${adj(60000, '−1 min')}${adj(10000, '−10 s')}
-        <div class="now"><small>${esc(Clock.halfLabel(c.half))}</small><b id="sheetClock">${Clock.formatCountdown(Clock.elapsedMs(c, now()), c.half)}</b></div>
+        <div class="now"><small>${esc(Clock.halfLabel(c.half))}</small><b id="sheetClock">${Clock.formatCountdown(Clock.elapsedMs(c, now()), c.half, MC())}</b></div>
         ${adj(-10000, '+10 s')}${adj(-60000, '+1 min')}
       </div>
       <div class="row end"><button class="primary" data-close>Done</button></div>`;
@@ -1499,7 +1508,7 @@ async function prepareFile(kind) {
       const played = c && ctx.meta.status === 'live' ? { ...(c.played ?? {}), [c.half]: Clock.elapsedMs(c, now()) } : (c?.played ?? {});
       const meta = { ...ctx.meta, exportedAt: now(), clock: { ...c, played } };
       data = zipFiles([
-        { name: `${slug}_events.csv`, text: eventsToCsv(ctx.log, CONFIG, ctx.meta.lineup ?? [], played, ctx.meta.unreliable) },
+        { name: `${slug}_events.csv`, text: eventsToCsv(ctx.log, matchConfig(ctx.meta), ctx.meta.lineup ?? [], played, ctx.meta.unreliable) },
         { name: `${slug}_header.json`, text: JSON.stringify(matchHeader(meta), null, 2) },
       ]);
       name = `${slug}_match.zip`; type = 'application/zip';
@@ -1668,7 +1677,7 @@ document.addEventListener('click', (e) => {
     S.meta = { ...S.meta, clock: Clock.isRunning(c) ? Clock.stop(c, now()) : Clock.start(c, now()) };
     S.lastActivity = now();
     // Restarting a half whose time is up: usually the next half should have been started.
-    if (Clock.isRunning(S.meta.clock) && Clock.elapsedMs(c, now()) >= Clock.halfLengthMs(c.half) && c.half < Clock.HALVES.length) {
+    if (Clock.isRunning(S.meta.clock) && Clock.elapsedMs(c, now()) >= Clock.halfLengthMs(c.half, MC()) && c.half < Clock.HALVES.length) {
       banner(`${Clock.halfLabel(c.half)} time is up. New half? Pause and tap Next half first.`);
       setTimeout(() => banner(''), 6000);
     }

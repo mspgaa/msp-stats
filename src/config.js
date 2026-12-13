@@ -23,7 +23,9 @@ export const CONFIG = Object.freeze({
   PITCH: Object.freeze({ lengthM: 140, widthM: 85 }),
 
   // Match timing
+  // Default half length; each match can pick its own at setup (JJ, 2026-12-13).
   HALF_LENGTH_MIN: 35,
+  HALF_LENGTH_OPTIONS: Object.freeze([20, 25, 30, 35]),
   EXTRA_TIME_HALF_MIN: 10,
   SIN_BIN_MIN: 10,
   // Which cards send a player to the sin bin (red = off for the rest of the match).
@@ -78,6 +80,12 @@ export const CONFIG = Object.freeze({
     { id: 'turnovers', label: 'Turnovers (won and lost)', locked: false, default: false, available: true },
   ]),
 });
+
+// The config for one match: its own half length (meta.halfMin) if set.
+export function matchConfig(meta, cfg = CONFIG) {
+  const m = Number(meta?.halfMin);
+  return m > 0 && m !== cfg.HALF_LENGTH_MIN ? { ...cfg, HALF_LENGTH_MIN: m } : cfg;
+}
 
 // Distance from the kicking goal where the long zone starts.
 export function longStartM(cfg = CONFIG) {

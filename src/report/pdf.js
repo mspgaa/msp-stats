@@ -3,7 +3,7 @@
 // All the numbers come from report-data.js; this file only draws.
 // jsPDF is passed in, so the app can load it lazily (it's ~350 KB).
 
-import { CONFIG, longStartM } from '../config.js';
+import { CONFIG, longStartM, matchConfig } from '../config.js';
 import { filterByHalf, activeEvents } from '../log.js';
 import { halfLabel, matchMinute, halfLengthMs, elapsedMs } from '../clock.js';
 import { formatScore, kickoutSummary } from '../stats/index.js';
@@ -659,7 +659,8 @@ function pageDiscipline(k, R, scope, halves, meta, stage, cfg) {
 
 // Build the whole document. Returns the jsPDF doc.
 // crest: optional PNG data URL of the club crest for the page header.
-export function makeReportPdf(JsPDF, meta, log, stage, cfg = CONFIG, crest = null) {
+export function makeReportPdf(JsPDF, meta, log, stage, cfgIn = CONFIG, crest = null) {
+  const cfg = matchConfig(meta, cfgIn); // this match's half length
   const R = buildReport(meta, log, stage, cfg);
   R.crest = crest;
   R.played = meta.clock?.played ?? {};
