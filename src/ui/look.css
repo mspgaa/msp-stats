@@ -488,3 +488,13 @@ input::placeholder { color: #9a9a9f; font-weight: 400; }
 /* Time gone in the half, small under the countdown (2026-12-13) */
 .topbar .time-btn { flex-wrap: wrap; row-gap: 0; max-width: 150px; }
 .time-btn small.gone { flex-basis: 100%; border: 0; font-size: 11px; font-weight: 600; color: var(--muted); text-align: left; line-height: 1; margin-top: -2px; font-variant-numeric: tabular-nums; }
+/* Help sheet (2026-12-13) */
+.help-btn { min-width: 40px; font-weight: 800; }
+#sheet:has(.help-cols) { width: min(1040px, 96vw); }
+.help-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 0 28px; }
+.help-cols h3 { margin: 10px 0 4px; }
+.help-cols p { margin: 0 0 6px; font-size: 14px; line-height: 1.35; }
+.hb { display: inline-block; padding: 1px 7px; font-size: 12px; font-weight: 700; border: 2px solid var(--ink); }
+.hb.score { background: var(--score); border-color: var(--score); color: #fff; }
+.hb.miss { background: #fff; border-color: var(--miss); color: var(--miss); }
+.hb.neutral { background: #fff; border-color: var(--ink); color: var(--ink); }

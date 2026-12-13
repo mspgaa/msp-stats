@@ -923,8 +923,8 @@ function render() {
   $('#scoreUs').textContent = formatScore(sum.score.us);
   $('#scoreThem').textContent = formatScore(sum.score.them);
   $('#oppName').textContent = them();
-  // Tracking their shots: the badge opens the shot tab, so say Shot.
-  $('#oppScoreBtn .add-score').textContent = m.tracked?.opp_shots ? '+ Shot' : '+ Score';
+  // Tracking their shots: no badge (JJ, 2026-12-13); the card still opens the shot tab.
+  $('#oppScoreBtn .add-score').hidden = !!m.tracked?.opp_shots;
   $('#usName').textContent = US;
   paintSwatch($('#swUs'), m.colours?.us ?? CONFIG.TEAM_COLOURS);
   paintSwatch($('#swThem'), m.colours?.them ?? CONFIG.OPP_COLOURS);
@@ -1434,6 +1434,8 @@ function renderSheetBody() {
         ${adj(-10000, '+10 s')}${adj(-60000, '+1 min')}
       </div>
       <div class="row end"><button class="primary" data-close>Done</button></div>`;
+  } else if (sh.kind === 'help') {
+    d.innerHTML = helpHtml();
   } else if (sh.kind === 'export') {
     const pick = (kind, title, sub) => `<button class="${S.exportFile?.kind === kind ? 'on' : ''}" data-pick-file="${kind}"><b>${title}</b><small>${sub}</small></button>`;
     // Back button at the top too (JJ, 2026-12-13: needed a way out of Export).
@@ -1449,6 +1451,37 @@ function renderSheetBody() {
       <p class="muted">${S.meta.exportedAt ? `Match data last saved ${new Date(S.meta.exportedAt).toLocaleTimeString()}.` : 'Match data not saved yet.'}</p>
       <div class="row end"><button class="push-left" data-to-menu>Main menu (match stays open)</button><button data-close>Cancel</button></div>`;
   }
+}
+
+// What each button means, so every game is logged the same way (JJ, 2026-12-13).
+function helpHtml() {
+  const t = esc(themShort());
+  const sw = (cls, label) => `<span class="hb ${cls}">${label}</span>`;
+  return `<div class="sheet-head"><button class="back" data-close>‹ Back</button><h2>What each button means</h2></div>
+    <div class="help-cols"><div>
+    <h3>Attack</h3>
+    <p>Starts when ${US} carry or kick the ball past <b>our own ${CONFIG.ATTACK_START_LINE_M}</b> in possession. Recycling back out is the same attack. Ends on a <b>shot</b> or a <b>turnover</b>. A foul won does <b>not</b> end it.</p>
+    <h3>Shots</h3>
+    <p>${sw('score', 'Point')} ${sw('score', '2-pointer')} ${sw('score', 'Goal')} = scored. 2-pointer = from outside the ${CONFIG.TWO_POINT_ARC_M} m arc.</p>
+    <p>${sw('miss', 'Wide')} missed the posts. ${sw('miss', 'Dropped short')} fell short / caught by the keeper. ${sw('miss', 'Blocked')} blocked or saved.</p>
+    <p>Tick <b>From a free</b> for frees, penalties, 45s and marks.</p>
+    <h3>Turnovers</h3>
+    <p>${sw('neutral', 'Turnover')} <b>grey</b>: our attack ended because we lost the ball. Ends the attack.</p>
+    <p>${sw('score', 'T/O won')} <b>green</b>: we won the ball back from ${t} in open play (tackle, interception, loose ball). Not kickouts.</p>
+    <p>${sw('miss', 'T/O lost')} <b>red</b>: we lost the ball <b>before</b> an attack started (inside our own ${CONFIG.ATTACK_START_LINE_M}). Never for a lost attack, or it counts twice.</p>
+    <p class="muted">Giving away a free in possession (over-carrying, charging) is a turnover. No idea who? Tap <b>Unsure</b>, not Cancel.</p>
+    </div><div>
+    <h3>Kickouts</h3>
+    <p>Tap where it landed, then who won it.</p>
+    <p><b>Clean</b>: caught or picked up uncontested. A mark = won clean.<br><b>Break</b>: contested, it breaks loose; whoever gets the ground ball wins it.<br><b>Out of play</b>: lost for the kicker.<br>Free won off the kickout = <b>break</b>, won by the team given the free.</p>
+    <h3>${t} shots</h3>
+    <p>Tap where they shot from, then the outcome. No player. Scores go on their score automatically. Tap their score card to jump to this tab.</p>
+    <h3>Cards</h3>
+    <p>Yellow: noted. Black: ${CONFIG.SIN_BIN_MIN} min sin bin, the player is marked off. Red: off for the rest of the match. A 2nd yellow: log a red.</p>
+    <h3>Clock</h3>
+    <p>Nothing logs while the clock is stopped. Tap the time to nudge it to the referee's watch.</p>
+    </div></div>
+    <div class="row end"><button class="primary" data-close>Done</button></div>`;
 }
 
 function download(name, text, type) {
@@ -1701,6 +1734,7 @@ document.addEventListener('click', (e) => {
   }
   else if (b.id === 'openEvents') openSheet({ kind: 'events' });
   else if (b.id === 'openExport') openSheet({ kind: 'export' });
+  else if (b.id === 'openHelp') openSheet({ kind: 'help' });
   else if (b.id === 'editMatch' && notStarted()) showSetup(S.meta);
   else if (d.recent) openSheet({ kind: 'edit', id: d.recent });
   else if (d.filter) { S.filters[d.filter] = d.value; render(); }
