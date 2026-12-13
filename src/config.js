@@ -7,7 +7,8 @@ export const CONFIG = Object.freeze({
   // v2: added player_id, player_name, player_off, player_off_id columns
   // v3: card events; men_us, men_them (players on the pitch); unreliable ("not confident" flag)
   // v4: app_version column
-  DATA_FORMAT_VERSION: 4,
+  // v5: opp_shot events (opposition shots with x/y, no player); from_free set for them too
+  DATA_FORMAT_VERSION: 5,
 
   // The app's own version, shown on the menu and written into every match file.
   APP_VERSION: '1.1 alpha',
@@ -72,6 +73,7 @@ export const CONFIG = Object.freeze({
     { id: 'shots', label: 'Shots + shot map', locked: true, default: true, available: true },
     { id: 'kickouts_ours', label: 'MSP kickouts', locked: false, default: true, available: true },
     { id: 'kickouts_theirs', label: 'Opposition kickouts', locked: false, default: true, available: true },
+    { id: 'opp_shots', label: 'Opposition shots + shot map', locked: false, default: true, available: true },
     { id: 'player_on_attacks', label: 'Player on every attack outcome', locked: false, default: true, available: true },
     { id: 'turnovers', label: 'Turnovers (won and lost)', locked: false, default: false, available: true },
   ]),

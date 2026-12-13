@@ -475,3 +475,13 @@ input::placeholder { color: #9a9a9f; font-weight: 400; }
   .setup-cols { min-height: 0; }
   .setup-left { min-height: 0; overflow-y: auto; }
 }
+
+/* Stats screen: MSP / opposition switch beside "Shot map" (2026-12-13) */
+#statsMapHead { display: flex; align-items: center; gap: 10px; }
+#statsMapHead .small-seg { display: inline-flex; margin: 0; }
+#statsMapHead .small-seg button { min-height: 26px; font-size: 12px; padding: 0 10px; text-transform: none; letter-spacing: 0; }
+/* Sheet title with a Back button on its left (Export, 2026-12-13) */
+.sheet-head { display: flex; align-items: center; gap: 12px; margin-bottom: 4px; }
+.sheet-head h2 { margin: 0; }
+/* Four tabs (Attack, their shot, two kickouts): tighter, long names wrap to two lines */
+.tabs.four button { padding: 0 3px; font-size: 14px; white-space: normal; line-height: 1.1; text-overflow: clip; letter-spacing: -.01em; }

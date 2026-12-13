@@ -4,7 +4,7 @@
 import { CONFIG } from '../config.js';
 import { activeEvents, sortEvents } from '../log.js';
 import { matchMs, halfLengthMs } from '../clock.js';
-import { kickoutWeWon, outcomeDef } from '../events.js';
+import { kickoutWeWon, outcomeDef, oppScoreEntry } from '../events.js';
 
 // row: 'scores' | 'kickouts' | 'turnovers'. good: true = went our way.
 // value: points for a score (goal 3, 2-pointer 2, point 1).
@@ -17,8 +17,8 @@ export function timelineMarks(log, played = {}, cfg = CONFIG) {
       const score = outcomeDef('attack', ev.outcome).score;
       if (score) marks.push({ ...base, row: 'scores', good: true, value: cfg.SCORE_VALUES[score] });
       else if (ev.outcome === 'turnover') marks.push({ ...base, row: 'turnovers', good: false });
-    } else if (ev.type === 'opp_score' && ev.delta > 0) {
-      marks.push({ ...base, row: 'scores', good: false, value: cfg.SCORE_VALUES[ev.outcome] });
+    } else if ((oppScoreEntry(ev)?.n ?? 0) > 0) {
+      marks.push({ ...base, row: 'scores', good: false, value: cfg.SCORE_VALUES[oppScoreEntry(ev).kind] });
     } else if (ev.type === 'kickout') {
       marks.push({ ...base, row: 'kickouts', good: kickoutWeWon(ev) });
     } else if (ev.type === 'turnover') {

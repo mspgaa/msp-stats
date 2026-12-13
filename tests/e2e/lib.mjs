@@ -34,14 +34,14 @@ export async function tapPitch(page, x, y) {
   await page.mouse.click(pt.sx, pt.sy);
 }
 
-export async function setupMatch(page, { opp = null, starters = 15, subs = 8, turnovers = true, koOurs = true, koTheirs = true } = {}) {
+export async function setupMatch(page, { opp = null, starters = 15, subs = 8, turnovers = true, koOurs = true, koTheirs = true, oppShots = false } = {}) {
   await click(page, '#goNew');
   await page.waitForSelector('#setup:not([hidden])');
   // Opposition from the pick-list
   await click(page, '#fOpp');
   const pick = opp ? `#fOpp + .combo-list [data-pick="${opp}"]` : '#fOpp + .combo-list [data-pick]';
   await click(page, pick);
-  for (const [id, on] of [['turnovers', turnovers], ['kickouts_ours', koOurs], ['kickouts_theirs', koTheirs]]) {
+  for (const [id, on] of [['turnovers', turnovers], ['kickouts_ours', koOurs], ['kickouts_theirs', koTheirs], ['opp_shots', oppShots]]) {
     const box = page.locator(`[data-module="${id}"]`);
     if ((await box.isChecked()) !== on) await box.click({ force: true });
   }

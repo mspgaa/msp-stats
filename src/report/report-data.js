@@ -5,14 +5,14 @@ import { CONFIG } from '../config.js';
 import { activeEvents, filterByHalf, sortEvents } from '../log.js';
 import { outcomeDef } from '../events.js';
 import { halfLabel, matchMinute, matchMs } from '../clock.js';
-import { matchSummary, formatScore, shotList } from '../stats/index.js';
+import { matchSummary, formatScore, shotList, mirrored, oppShotScored } from '../stats/index.js';
 import { lineupEntry, shortName } from '../squad.js';
 import { kickoutSummary } from '../stats/kickouts.js';
 import { cardState, menAt } from '../stats/cards.js';
 import { kickoutZone, distanceToGoal, beyondTwoPointArc } from '../pitch.js';
 import { halfLengthMs } from '../clock.js';
 import { ratio } from '../stats/util.js';
-import { isShot, isScore } from '../events.js';
+import { isShot, isScore, oppScoreEntry } from '../events.js';
 
 // Scorers: "Murphy 1-02 (0-01f)" style, sorted by total.
 export function scorers(log, lineup = [], cfg = CONFIG) {
@@ -102,30 +102,44 @@ export function keptByDepth(log, team, half = 'all', cfg = CONFIG) {
 
 // ---------- page 2: shooting (MSP) ----------
 export function shootingProfile(log, half = 'all', cfg = CONFIG) {
-  const shots = filterByHalf(activeEvents(log), half).filter(isShot);
-  const pts = (ev) => { const k = outcomeDef('attack', ev.outcome).score; return k ? cfg.SCORE_VALUES[k] : 0; };
+  return profileOf(filterByHalf(activeEvents(log), half).filter(isShot), cfg);
+}
+
+// Their shots (opp_shot events), turned round so distances are measured to
+// the goal they shot at, exactly like ours. Same fields as shootingProfile.
+export function oppShootingProfile(log, half = 'all', cfg = CONFIG) {
+  const shots = filterByHalf(activeEvents(log), half).filter((e) => e.type === 'opp_shot').map((e) => mirrored(e, cfg));
+  return { ...profileOf(shots, cfg), shotList: shots.map((e) => ({ ...e, scored: oppShotScored(e) })) };
+}
+
+function profileOf(shots, cfg) {
+  const kindOf = (ev) => outcomeDef(ev.type, ev.outcome)?.score;
+  const scored = (ev) => !!kindOf(ev);
+  const pts = (ev) => { const k = kindOf(ev); return k ? cfg.SCORE_VALUES[k] : 0; };
   const placed = shots.filter((s) => s.x != null);
   const outside = placed.filter((s) => beyondTwoPointArc(s.x, s.y, cfg));
   const inside = placed.filter((s) => !beyondTwoPointArc(s.x, s.y, cfg));
   const band = (label, lo, hi) => {
     const b = placed.filter((s) => { const d = distanceToGoal(s.x, s.y, cfg); return d >= lo && d < hi; });
-    return { label, ...ratio(b.filter(isScore).length, b.length), points: b.reduce((t, s) => t + pts(s), 0) };
+    return { label, ...ratio(b.filter(scored).length, b.length), points: b.reduce((t, s) => t + pts(s), 0) };
   };
   const points = shots.reduce((t, s) => t + pts(s), 0);
   const count = (o) => shots.filter((s) => s.outcome === o).length;
   return {
     shots: shots.length,
-    scores: shots.filter(isScore).length,
+    scores: shots.filter(scored).length,
     points,
-    accuracy: ratio(shots.filter(isScore).length, shots.length),
+    accuracy: ratio(shots.filter(scored).length, shots.length),
     ptsPerShot: shots.length ? points / shots.length : null,
     twoPointers: { n: count('two_point'), d: outside.length },
-    inside: ratio(inside.filter(isScore).length, inside.length),
-    outside: ratio(outside.filter(isScore).length, outside.length),
+    inside: ratio(inside.filter(scored).length, inside.length),
+    outside: ratio(outside.filter(scored).length, outside.length),
+    wide: count('wide'),
+    short: count('short'),
     wideShort: count('wide') + count('short'),
     blocked: count('blocked'),
-    fromPlay: ratio(shots.filter((s) => !s.fromFree && isScore(s)).length, shots.filter((s) => !s.fromFree).length),
-    fromFree: ratio(shots.filter((s) => s.fromFree && isScore(s)).length, shots.filter((s) => s.fromFree).length),
+    fromPlay: ratio(shots.filter((s) => !s.fromFree && scored(s)).length, shots.filter((s) => !s.fromFree).length),
+    fromFree: ratio(shots.filter((s) => s.fromFree && scored(s)).length, shots.filter((s) => s.fromFree).length),
     bands: [band('Inside 20 m', 0, 20), band('20 to 40 m', 20, cfg.TWO_POINT_ARC_M), band('Beyond 40 m', cfg.TWO_POINT_ARC_M, Infinity)],
   };
 }
@@ -152,10 +166,11 @@ export function momentum(log, cfg = CONFIG, played = {}) {
   let o = 0;
   for (const e of events) {
     let kind = null;
+    const opp = oppScoreEntry(e);
     if (e.type === 'attack') kind = outcomeDef('attack', e.outcome).score;
-    if (e.type === 'opp_score') kind = e.outcome;
+    if (opp) kind = opp.kind;
     if (!kind) continue;
-    const v = cfg.SCORE_VALUES[kind] * (e.type === 'opp_score' ? e.delta : 1);
+    const v = cfg.SCORE_VALUES[kind] * (opp ? opp.n : 1);
     if (e.type === 'attack') { u += v; us.push({ t: at(e), pts: u }); } else { o += v; them.push({ t: at(e), pts: o }); }
     if (kind !== 'point' && v > 0) {
       big.push({ team: e.type === 'attack' ? 'us' : 'them', half: e.half, timeMs: e.timeMs, kind, player: e.type === 'attack' ? e.player : null, running: `${u}-${o}` });
@@ -254,7 +269,8 @@ export function strengthSplit(log, played = {}, endMs = null, cfg = CONFIG) {
   for (const ev of evs) {
     let pts = 0;
     if (ev.type === 'attack') { const k = outcomeDef('attack', ev.outcome).score; if (k) pts = cfg.SCORE_VALUES[k]; }
-    if (ev.type === 'opp_score') pts = cfg.SCORE_VALUES[ev.outcome] * ev.delta;
+    const opp = oppScoreEntry(ev);
+    if (opp) pts = cfg.SCORE_VALUES[opp.kind] * opp.n;
     if (!pts) continue;
     const m = menAt(log, ev, played, cfg);
     const r = row(`${m.us} v ${m.them}`);

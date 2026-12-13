@@ -66,6 +66,22 @@ export const EVENT_TYPES = Object.freeze({
     },
   },
 
+  // Opposition shot with a spot on the pitch (module 'opp_shots', JJ 2026-12-13).
+  // No player. x/y use the same normalised frame as ours (y from OUR goal),
+  // so their shots sit near y = 0. A scored shot adds to their score.
+  opp_shot: {
+    label: 'Opposition shot',
+    module: 'opp_shots',
+    outcomes: {
+      point: { label: 'Point', short: 'PT', shot: true, score: 'point' },
+      two_point: { label: '2-pointer', short: '2PT', shot: true, score: 'two_point' },
+      goal: { label: 'Goal', short: 'GOAL', shot: true, score: 'goal' },
+      wide: { label: 'Wide', short: 'WIDE', shot: true },
+      short: { label: 'Dropped short', short: 'SHORT', shot: true },
+      blocked: { label: 'Blocked', short: 'BLK', shot: true }, // blocked or saved
+    },
+  },
+
   opp_score: {
     label: 'Opposition score',
     module: 'score',
@@ -89,6 +105,21 @@ export function isShot(ev) {
 
 export function isScore(ev) {
   return ev.type === 'attack' && !!outcomeDef('attack', ev.outcome)?.score;
+}
+
+export function isOppShot(ev) {
+  return ev.type === 'opp_shot';
+}
+
+// An opposition score from either the +/- buttons or a logged shot.
+// Returns { kind: 'goal'|'point'|'two_point', n: +1|-1 } or null.
+export function oppScoreEntry(ev) {
+  if (ev.type === 'opp_score') return { kind: ev.outcome, n: ev.delta };
+  if (ev.type === 'opp_shot') {
+    const kind = outcomeDef('opp_shot', ev.outcome)?.score;
+    return kind ? { kind, n: 1 } : null;
+  }
+  return null;
 }
 
 // Kickout outcome from OUR point of view: did we end up with the ball?
@@ -121,7 +152,7 @@ export function createEvent(fields, ctx) {
     createdAt: ctx.now,
     type,
     outcome,
-    team: type === 'opp_score' ? 'theirs' : (fields.team ?? 'ours'),
+    team: type === 'opp_score' || type === 'opp_shot' ? 'theirs' : (fields.team ?? 'ours'),
     player: fields.player ?? null, // shirt number this match
     playerId: fields.playerId ?? null, // squad id, same player across matches
     x: fields.x ?? null,
@@ -146,7 +177,7 @@ export function missingDetails(ev, tracked = {}) {
       missing.push('player');
     }
   }
-  if (ev.type === 'kickout' && ev.x == null) missing.push('spot on pitch');
+  if ((ev.type === 'kickout' || ev.type === 'opp_shot') && ev.x == null) missing.push('spot on pitch');
   if (ev.type === 'card' && ev.team === 'ours' && ev.player == null) missing.push('player');
   if (ev.type === 'turnover' && ev.player == null) missing.push('player');
   return missing;
@@ -159,5 +190,6 @@ export function describe(ev, names = { us: 'Us', them: 'Opp' }) {
   if (ev.type === 'sub' || ev.type === 'turnover') return def.label;
   if (ev.type === 'card') return `${ev.team === 'ours' ? names.us : names.them} ${def.label.toLowerCase()}`;
   if (ev.type === 'opp_score') return `${names.them} ${def.label.toLowerCase()} ${ev.delta > 0 ? '+' : '−'}`;
+  if (ev.type === 'opp_shot') return `${names.them} ${def.label.toLowerCase()}${ev.fromFree ? ' (free)' : ''}`;
   return `${def.label}${ev.fromFree ? ' (free)' : ''}`;
 }

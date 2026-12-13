@@ -2,7 +2,7 @@
 
 import { CONFIG } from '../config.js';
 import { activeEvents } from '../log.js';
-import { outcomeDef } from '../events.js';
+import { outcomeDef, oppScoreEntry } from '../events.js';
 
 function tally(entries, cfg) {
   let goals = 0;
@@ -24,9 +24,8 @@ export function ourScore(log, cfg = CONFIG) {
 }
 
 export function oppScore(log, cfg = CONFIG) {
-  const entries = activeEvents(log)
-    .filter((ev) => ev.type === 'opp_score')
-    .map((ev) => ({ kind: ev.outcome, n: ev.delta }));
+  // +/- buttons and scored opposition shots both count.
+  const entries = activeEvents(log).map(oppScoreEntry).filter(Boolean);
   const s = tally(entries, cfg);
   // The − buttons can't take a score below zero.
   const goals = Math.max(0, s.goals);
@@ -44,6 +43,6 @@ export function formatScore(s) {
 export function lastScore(log, team) {
   const scores = activeEvents(log).filter((ev) => (team === 'ours'
     ? ev.type === 'attack' && outcomeDef('attack', ev.outcome).score
-    : ev.type === 'opp_score' && ev.delta > 0));
+    : (oppScoreEntry(ev)?.n ?? 0) > 0));
   return scores.reduce((best, ev) => (!best || ev.half > best.half || (ev.half === best.half && ev.timeMs >= best.timeMs) ? ev : best), null);
 }
