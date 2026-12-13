@@ -66,6 +66,7 @@ await click('#oppScoreBtn'); await page.waitForSelector('[data-mode="oppshot"].o
 await page.mouse.click(box.x + box.width * 0.2, box.y + box.height * 0.5); await click('[data-oppshot="wide"]'); await report('live-oppshot-logged'); await click('[data-mode="attack"]');
 await click('#clockAdjust'); await report('clock-sheet'); await click('#sheet [data-close]');
 await click('#openEvents'); await report('events-sheet'); await click('#sheet [data-close]');
+await click('#openHelp'); await report('help-sheet'); await page.screenshot({ path: '/tmp/help.png' }); await click('#sheet [data-close]');
 await click('#openExport'); await report('export-sheet'); await click('#sheet [data-close]');
 await click('#nextHalf'); await report('half-sheet'); await click('#sheet [data-close]');
 await click('#viewToggle'); await page.waitForTimeout(300); await report('stats');
