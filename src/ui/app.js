@@ -3,7 +3,8 @@
 
 import { CONFIG, matchConfig } from '../config.js';
 import { EVENT_TYPES, createEvent, describe, isShot, kickoutOutcome, kickoutWeWon, missingDetails, outcomeDef } from '../events.js';
-import { appendEvent, activeEvents, attackNumbers, deleteEvent, lastActive, nextSeq, sortEvents, updateEvent } from '../log.js';
+import { appendEvent, activeEvents, attackNumbers, deleteEvent, lastActive, nextSeq, repeatKickout, sortEvents, updateEvent } from '../log.js';
+import { shotSpotFix } from '../pitch.js';
 import * as Clock from '../clock.js';
 import { matchSummary, formatScore, shotList, oppScore, lastScore, cardState, oppShotList, mirrored } from '../stats/index.js';
 import { matchResult, seasonSummary } from '../stats/season.js';
@@ -1614,6 +1615,15 @@ async function fallbackDownload(f) {
 // ---------- one click handler for the whole app ----------
 let lastLogTap = { key: '', at: 0 };
 let flipArmed = 0;
+// Second kickout in a row by one team: first tap warns, a tap within this time logs it.
+let koRepeatArmed = { team: '', at: 0 };
+const KO_REPEAT_CONFIRM_MS = 6000;
+// Shot spot at the wrong end: flip it and say so.
+function fixShotSpot(p, team) {
+  const f = shotSpotFix(p.x, p.y, team);
+  if (f.flipped) { banner('That spot was in their own half, so it was moved to the other end. Edit it if wrong.'); setTimeout(() => banner(''), 5000); }
+  return { x: f.x, y: f.y };
+}
 document.addEventListener('click', (e) => {
   const b = e.target.closest('button');
   if (!b) return;
@@ -1666,14 +1676,15 @@ document.addEventListener('click', (e) => {
   else if (d.attack) {
     const shot = EVENT_TYPES.attack.outcomes[d.attack].shot;
     const p = S.pending;
-    const ev = logEvent({ type: 'attack', outcome: d.attack, player: p.player, x: p.x, y: p.y, fromFree: shot && p.fromFree });
+    const spot = shot ? fixShotSpot(p, 'ours') : { x: p.x, y: p.y };
+    const ev = logEvent({ type: 'attack', outcome: d.attack, player: p.player, ...spot, fromFree: shot && p.fromFree });
     S.pending = blankPending();
     render();
     // A shot with no player picked: ask who took it (players on the pitch now).
     if (p.player == null && (shot || S.meta.tracked?.player_on_attacks !== false)) openSheet({ kind: 'scorer', id: ev.id });
   } else if (d.oppshot) {
     const p = S.pending;
-    logEvent({ type: 'opp_shot', outcome: d.oppshot, x: p.x, y: p.y, fromFree: p.fromFree });
+    logEvent({ type: 'opp_shot', outcome: d.oppshot, ...fixShotSpot(p, 'theirs'), fromFree: p.fromFree });
     S.pending = blankPending();
     render();
   } else if (d.to) {
@@ -1684,6 +1695,17 @@ document.addEventListener('click', (e) => {
     if (p.player == null) openSheet({ kind: 'scorer', id: ev.id });
   } else if (d.ko) {
     const [we, contest] = d.ko.split('-');
+    const prev = repeatKickout(S.log, S.mode);
+    const confirmed = koRepeatArmed.team === S.mode && now() - koRepeatArmed.at < KO_REPEAT_CONFIRM_MS;
+    if (prev && !confirmed) {
+      koRepeatArmed = { team: S.mode, at: now() };
+      const who = S.mode === 'ours' ? US : them();
+      banner(`The last thing logged was a ${who} kickout. Not logged. Tap again to log a second one.`);
+      setTimeout(() => banner(''), KO_REPEAT_CONFIRM_MS);
+      return;
+    }
+    koRepeatArmed = { team: '', at: 0 };
+    if (prev) banner('');
     logEvent({ type: 'kickout', team: S.mode, outcome: kickoutOutcome(S.mode, we === '1', contest), x: S.pending.x, y: S.pending.y });
     S.pending = blankPending();
     render();
