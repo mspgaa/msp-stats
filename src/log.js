@@ -28,6 +28,16 @@ export function lastActive(log) {
   return active.reduce((best, ev) => (!best || ev.seq > best.seq ? ev : best), null);
 }
 
+// Two kickouts by the same team with no play between them (subs and cards
+// don't count) is almost always a double log (Oola, 2026-12-13). Returns the
+// earlier kickout, or null.
+const PLAY_TYPES = new Set(['attack', 'opp_shot', 'turnover', 'opp_score', 'kickout']);
+export function repeatKickout(log, team) {
+  const last = activeEvents(log).filter((e) => PLAY_TYPES.has(e.type))
+    .reduce((best, ev) => (!best || ev.seq > best.seq ? ev : best), null);
+  return last && last.type === 'kickout' && last.team === team ? last : null;
+}
+
 export function nextSeq(log) {
   return log.reduce((m, ev) => Math.max(m, ev.seq), 0) + 1;
 }

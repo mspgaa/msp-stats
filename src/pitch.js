@@ -34,6 +34,18 @@ export function beyondTwoPointArc(x, y, cfg = CONFIG) {
   return distanceToGoal(x, y, cfg) >= cfg.TWO_POINT_ARC_M;
 }
 
+// A shot spot tapped at the wrong end (JJ, 2026-12-14). team 'ours' shoots at
+// y = length, 'theirs' at y = 0. A spot more than SHOT_MAX_M from that end line
+// is in the shooter's own half: nobody shoots from there, so the logger tapped
+// the wrong end. Turn it round (same as reading the pitch the other way).
+export function shotSpotFix(x, y, team, cfg = CONFIG) {
+  if (x == null || y == null) return { x, y, flipped: false };
+  const { lengthM, widthM } = cfg.PITCH;
+  const fromEnd = team === 'theirs' ? y : lengthM - y;
+  if (fromEnd <= cfg.SHOT_MAX_M) return { x, y, flipped: false };
+  return { x: widthM - x, y: lengthM - y, flipped: true };
+}
+
 // Kickout zone, measured from the KICKING team's goal line, as the
 // kicking team faces up the pitch. team: 'ours' or 'theirs'.
 // Returns { depth: 'short'|'mid'|'long', width: 'left'|'centre'|'right' }.

@@ -53,6 +53,9 @@ export const CONFIG = Object.freeze({
   REDO_WINDOW_MS: 8000,
   // Two taps on the same logging button within this time log once.
   DOUBLE_TAP_MS: 700,
+  // A shot spot further than this from the goal being attacked is in the wrong
+  // half, so the spot is flipped to the other end (JJ, 2026-12-14).
+  SHOT_MAX_M: 65,
   // Opposition names longer than this show as initials on tabs and buttons.
   SHORT_NAME_MAX: 10,
   // On reload, reopen a match in progress started within this time (4 h).

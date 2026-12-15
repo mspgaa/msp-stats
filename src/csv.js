@@ -57,6 +57,7 @@ export function matchHeader(meta, cfg = CONFIG) {
     venue: meta.venue,
     competition: meta.competition,
     camera_position: meta.camera || null, // VEO: stand_side | far_side | behind_goal | other
+    notes: meta.notes || '', // free text from the logger (setup / export sheet)
     tracked: meta.tracked,
     unreliable: meta.unreliable ?? {}, // "not confident": { stat: [halves] }
     lineup: meta.lineup ?? [],

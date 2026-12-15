@@ -34,7 +34,7 @@ export async function tapPitch(page, x, y) {
   await page.mouse.click(pt.sx, pt.sy);
 }
 
-export async function setupMatch(page, { opp = null, starters = 15, subs = 8, turnovers = true, koOurs = true, koTheirs = true, oppShots = false } = {}) {
+export async function setupMatch(page, { opp = null, starters = 15, subs = 8, turnovers = true, koOurs = true, koTheirs = true, oppShots = false, notes = '' } = {}) {
   await click(page, '#goNew');
   await page.waitForSelector('#setup:not([hidden])');
   // Opposition from the pick-list
@@ -60,6 +60,7 @@ export async function setupMatch(page, { opp = null, starters = 15, subs = 8, tu
     await click(page, '.tp-bank .pchip');
     await click(page, '.tp-subs h4');
   }
+  if (notes) await page.locator('#fNotes').fill(notes);
   await page.screenshot({ path: '/tmp/setup-full.png' });
   await click(page, '#setupSubmit');
   await page.waitForSelector('#live:not([hidden])');

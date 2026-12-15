@@ -498,3 +498,12 @@ input::placeholder { color: #9a9a9f; font-weight: 400; }
 .hb.score { background: var(--score); border-color: var(--score); color: #fff; }
 .hb.miss { background: #fff; border-color: var(--miss); color: var(--miss); }
 .hb.neutral { background: #fff; border-color: var(--ink); color: var(--ink); }
+
+/* Match notes (setup, Export and past-match sheets): one compact line that grows as you type. */
+label.notes { display: grid; gap: 3px; font-size: 12.5px; font-weight: 600; color: #3c3c40; margin-top: 8px; }
+label.notes textarea { margin: 0; padding: 8px 10px; min-height: 0; resize: vertical; field-sizing: content; max-height: 120px; }
+.net-warn { white-space: normal; font-size: inherit; }
+.folds { display: flex; gap: 18px; align-items: flex-start; flex-wrap: wrap; }
+.folds > details { flex: 1 1 0; min-width: 0; }
+.notes-fold summary { font-weight: 600; cursor: pointer; padding: 6px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.notes-fold .notes { margin-top: 6px; }
