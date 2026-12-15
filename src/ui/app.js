@@ -168,6 +168,7 @@ function showSetup(editing = null) {
   $('#fOpp').value = editing?.opposition ?? '';
   $('#fVenue').value = editing?.venue ?? '';
   $('#fCam').value = editing?.camera ?? '';
+  $('#fNotes').value = editing?.notes ?? '';
   // Half length: this match's, else the last one picked on this iPad.
   $('#fHalf').value = String(editing?.halfMin ?? (Number(localStorage.getItem('msp.halfMin')) || CONFIG.HALF_LENGTH_MIN));
   if (editing) $('#fComp').value = editing.competition;
@@ -178,8 +179,8 @@ function showSetup(editing = null) {
   }
   const isOn = (m) => (editing ? !!editing.tracked?.[m.id] : m.default);
   // Always-on stats are one line of text, not greyed-out boxes (saves height on the iPad).
-  const always = CONFIG.STAT_MODULES.filter((m) => m.locked).map((m) => m.label.toLowerCase());
-  $('#modulesNote').textContent = `Always on: ${always.join(', ')}. Locked once the match starts.`;
+  const always = CONFIG.STAT_MODULES.filter((m) => m.locked).map((m) => m.label.split(' ')[0].toLowerCase());
+  $('#modulesNote').textContent = `Always on: ${always.join(', ')}. Locked at throw-in.`;
   $('#fModules').innerHTML = CONFIG.STAT_MODULES.filter((m) => !m.locked).map((m) => `
     <label class="toggle ${m.available ? '' : 'disabled'}">
       <input type="checkbox" data-module="${m.id}" ${isOn(m) ? 'checked' : ''} ${m.locked || !m.available ? 'disabled' : ''}>
@@ -414,6 +415,7 @@ $('#setupForm').addEventListener('submit', async (e) => {
     venue: $('#fVenue').value.trim(),
     competition: $('#fComp').value,
     camera: $('#fCam').value,
+    notes: $('#fNotes').value.trim(),
     halfMin: Number($('#fHalf').value) || CONFIG.HALF_LENGTH_MIN,
     tracked,
   };
@@ -442,6 +444,7 @@ $('#setupForm').addEventListener('submit', async (e) => {
     venue: $('#fVenue').value.trim(),
     competition: $('#fComp').value,
     camera: $('#fCam').value,
+    notes: details.notes,
     halfMin: details.halfMin,
     tracked,
     dir: 'right',
@@ -571,6 +574,14 @@ async function openPast(id) {
   openSheet({ kind: 'past' });
 }
 
+// Match notes (JJ, 2026-12-15): typed at setup, added to any time after.
+// On sheets it is a fold-out line (keeps Export from scrolling); the summary shows the start.
+const notesBoxHtml = (notes) => {
+  const preview = (notes ?? '').trim();
+  const sum = preview ? `Match notes: <span class="muted">${esc(preview.length > 28 ? `${preview.slice(0, 28)}…` : preview)}</span>` : 'Match notes';
+  return `<details class="notes-fold" ${S.notesOpen ? 'open' : ''}><summary>${sum}</summary><label class="notes"><textarea id="matchNotes" rows="2" maxlength="1000" aria-label="Match notes" placeholder="Weather, pitch, who's missing, anything odd">${esc(notes ?? '')}</textarea></label></details>`;
+};
+
 function pastSheetHtml() {
   const { meta, log } = S.past;
   const sum = matchSummary(log, meta.tracked);
@@ -582,6 +593,7 @@ function pastSheetHtml() {
     <div class="kpis">${stat(US, formatScore(r.us))}${stat(esc(meta.opposition || 'Them'), formatScore(r.them))}
       ${stat('Scores / attacks', `${frac(sum.attacks.conversion)} <small>${pct(sum.attacks.conversion)}</small>`)}
       ${sum.kickoutsOurs ? stat('Our kickouts kept', `${frac(sum.kickoutsOurs.kept)} <small>${pct(sum.kickoutsOurs.kept)}</small>`) : ''}</div>
+    ${notesBoxHtml(meta.notes)}
     <h3>Save a file</h3>
     <div class="export-list">${pick('half', 'Half-time report', 'PDF, 1st half')}${pick('full', 'Full-time report', 'PDF, whole match')}${pick('zip', 'Full match data', '.zip for the laptop and backup')}</div>
     ${saveBoxHtml()}
@@ -1279,7 +1291,7 @@ function openSheet(sheet) {
   S.sheet = sheet;
   // Load the PDF maker as soon as a report button could be pressed, so the
   // save happens straight away on the tap (iPads refuse a save that comes late).
-  if (sheet.kind === 'export' || sheet.kind === 'half' || sheet.kind === 'past') { loadJsPdf().catch(() => {}); loadCrest(); }
+  if (sheet.kind === 'export' || sheet.kind === 'half' || sheet.kind === 'past') { loadJsPdf().catch(() => {}); loadCrest(); checkNet(); }
   renderSheet();
   if (!$('#sheet').open) $('#sheet').showModal();
 }
@@ -1448,7 +1460,7 @@ function renderSheetBody() {
         ${pick('zip', 'Full match data', 'Events CSV + match info JSON in one .zip, for the laptop and backup')}
       </div>
       ${saveBoxHtml()}
-      ${flagsHtml(statsHalves())}
+      <div class="folds">${notesBoxHtml(S.meta.notes)}${flagsHtml(statsHalves())}</div>
       <p class="muted">${S.meta.exportedAt ? `Match data last saved ${new Date(S.meta.exportedAt).toLocaleTimeString()}.` : 'Match data not saved yet.'}</p>
       <div class="row end"><button class="push-left" data-to-menu>Main menu (match stays open)</button><button data-close>Cancel</button></div>`;
   }
@@ -1474,7 +1486,7 @@ function helpHtml() {
     </div><div>
     <h3>Kickouts</h3>
     <p>Tap where it landed, then who won it.</p>
-    <p><b>Clean</b>: caught or picked up uncontested. A mark = won clean.<br><b>Break</b>: contested, it breaks loose; whoever gets the ground ball wins it.<br><b>Out of play</b>: lost for the kicker.<br>Free won off the kickout = <b>break</b>, won by the team given the free.</p>
+    <p><b>Clean</b>: caught or picked up uncontested. A mark = won clean.<br><b>Break</b>: contested, it breaks loose; whoever gets the ground ball wins it.<br><b>Out of play</b>: lost for the kicker.<br>Free won off the kickout = <b>break</b>, won by the team given the free.<br>Two kickouts in a row by one team: the second needs a second tap (stops double logs).</p>
     <h3>${t} shots</h3>
     <p>Tap where they shot from, then the outcome. No player. Scores go on their score automatically. Tap their score card to jump to this tab.</p>
     <h3>Cards</h3>
@@ -1560,9 +1572,29 @@ async function prepareFile(kind) {
   if (S.sheet) renderSheet();
 }
 
+// Internet check for sending files (WhatsApp, Mail) (JJ, 2026-12-15). The iPad's
+// own "online" can be wrong with weak signal, so really reach the server: a HEAD
+// request skips the offline copy. Any answer means online.
+S.net = 'unknown';
+async function checkNet() {
+  let state = 'offline';
+  if (navigator.onLine !== false) {
+    const ctl = new AbortController();
+    const t = setTimeout(() => ctl.abort(), 5000);
+    try { await fetch(`manifest.webmanifest?net=${Date.now()}`, { method: 'HEAD', cache: 'no-store', signal: ctl.signal }); state = 'online'; } catch { /* offline */ }
+    clearTimeout(t);
+  }
+  if (state !== S.net) { S.net = state; if (S.sheet?.kind === 'export' || S.sheet?.kind === 'past') renderSheet(); }
+}
+addEventListener('online', checkNet);
+addEventListener('offline', checkNet);
+const netWarnHtml = () => (S.net === 'offline'
+  ? '<span class="warn net-warn"><b>No internet:</b> WhatsApp and Mail won\'t send yet. Save to Files still works.</span>' : '');
+
+// The no-internet line takes the place of the save box's small note.
 function saveBoxHtml() {
   const f = S.exportFile;
-  if (!f) return '<div class="save-box muted">Nothing picked yet.</div>';
+  if (!f) return `<div class="save-box muted">${S.net === 'offline' ? netWarnHtml() : 'Nothing picked yet.'}</div>`;
   const label = FILE_LABELS[f.kind];
   if (f.status === 'making') return `<div class="save-box muted">Making the ${label.toLowerCase()}…</div>`;
   if (f.status === 'error') return `<div class="save-box bad">Could not make the ${label.toLowerCase()}: ${esc(f.message)}</div>`;
@@ -1576,7 +1608,7 @@ function saveBoxHtml() {
   return `<div class="save-box ${f.status === 'saved' || f.status === 'downloaded' ? 'good' : ''}">
     <div class="save-name">${esc(f.name)}</div>
     <button class="primary big" data-save-file>Save file…</button>
-    <small>${note}</small></div>`;
+    <small>${S.net === 'offline' && f.status !== 'saved' && f.status !== 'downloaded' ? netWarnHtml() : note}</small></div>`;
 }
 
 function markSaved(f, status) {
@@ -1797,7 +1829,22 @@ document.addEventListener('click', (e) => {
   }
 });
 
+// Notes: keep every keystroke (the sheet can redraw), save when the box loses focus.
+const notesOwner = () => (S.sheet?.kind === 'past' ? S.past?.meta : S.sheet?.kind === 'export' ? S.meta : null);
+document.addEventListener('toggle', (e) => { if (e.target.classList?.contains('notes-fold')) S.notesOpen = e.target.open; }, true);
+document.addEventListener('input', (e) => {
+  if (e.target.id !== 'matchNotes' || !notesOwner()) return;
+  notesOwner().notes = e.target.value;
+});
+
 document.addEventListener('change', (e) => {
+  if (e.target.id === 'matchNotes') {
+    const m = notesOwner();
+    if (!m) return;
+    m.notes = e.target.value.trim();
+    if (m === S.meta) saveMeta(); else persist(saveMatch(m));
+    return;
+  }
   if (handleSetupChange(e.target)) return;
   if (!S.meta) return;
   if (e.target.id === 'fromFree') S.pending.fromFree = e.target.checked;
@@ -1808,6 +1855,7 @@ document.addEventListener('change', (e) => {
 
 $('#sheet').addEventListener('close', () => {
   S.sheet = null;
+  S.notesOpen = false;
   if (!$('#setup').hidden) renderTeamPick();
 });
 

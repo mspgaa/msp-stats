@@ -16,7 +16,7 @@ function sampleMatch() {
   log[1].deleted = true;
   const meta = {
     id: 'm1', opposition: 'Na Fianna, "B"', date: '2026-11-02', venue: 'Home', competition: 'League',
-    camera: 'stand_side', tracked: { attacks: true }, lineup: [{ playerId: 'p14', name: 'Ann Murphy', number: 14, role: 'start' }],
+    camera: 'stand_side', notes: 'Wet, strong wind to the town end. #6 out injured.', tracked: { attacks: true }, lineup: [{ playerId: 'p14', name: 'Ann Murphy', number: 14, role: 'start' }],
     colours: { us: ['#d71920', '#ffffff'], them: ['#000000', '#ffff00'] }, createdAt: Date.parse('2026-11-02T14:00:00Z'),
   };
   return { log, meta };
@@ -37,9 +37,17 @@ test('import: CSV round trip keeps every event field (time to the second)', () =
 test('import: header round trip, imported match is finished', () => {
   const { meta } = sampleMatch();
   const m = headerToMeta(JSON.parse(JSON.stringify(matchHeader(meta))));
-  for (const k of ['id', 'opposition', 'date', 'venue', 'competition', 'camera', 'tracked', 'lineup', 'colours', 'createdAt']) assert.deepEqual(m[k], meta[k], k);
+  for (const k of ['id', 'opposition', 'date', 'venue', 'competition', 'camera', 'notes', 'tracked', 'lineup', 'colours', 'createdAt']) assert.deepEqual(m[k], meta[k], k);
   assert.equal(m.status, 'finished');
   assert.equal(m.imported, true);
+});
+
+test('import: older files with no notes get empty notes', () => {
+  const { meta } = sampleMatch();
+  const h = JSON.parse(JSON.stringify(matchHeader(meta)));
+  delete h.notes;
+  assert.equal(headerToMeta(h).notes, '');
+  assert.equal(matchHeader({ ...meta, notes: undefined }).notes, '');
 });
 
 test('import: real half lengths come back (sin-bin and report timing)', () => {
