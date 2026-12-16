@@ -21,6 +21,7 @@ import { PLACEHOLDER_SQUAD } from '../placeholder-squad.js';
 import { zipFiles } from '../zip.js';
 import { makeReportPdf, reportFileName } from '../report/pdf.js';
 import { registerOffline, applyUpdateIfSafe } from '../update.js';
+import { afterMotion, enablePressedLook, glide, holdToConfirm, replay, segFor, syncAllSegs } from './motion.js';
 import { flaggableStats, isFlagged, toggleFlag, flagSummary } from '../flags.js';
 
 const $ = (s) => document.querySelector(s);
@@ -67,12 +68,29 @@ function banner(text) {
 }
 
 function show(id) {
-  for (const s of ['home', 'setup', 'live', 'season']) $(`#${s}`).hidden = s !== id;
+  for (const s of ['home', 'setup', 'live', 'season']) {
+    const el = $(`#${s}`);
+    const was = el.hidden;
+    el.hidden = s !== id;
+    // Menu pages rise in; the live screen just appears (taps there stay instant).
+    if (s === id && id !== 'live' && was) replay(el, 'page-in');
+  }
+  document.body.classList.toggle('live-on', id === 'live');
   // Menu pages sit beside the sidebar; setup and live take the whole screen.
   const menu = id === 'home' || id === 'season';
   $('#side').hidden = !menu;
   document.body.classList.toggle('with-side', menu);
   for (const b of document.querySelectorAll('[data-nav]')) b.classList.toggle('on', b.dataset.nav === id);
+  placeNavMark();
+  requestAnimationFrame(() => { syncAllSegs(); glide(); });
+}
+// The black marker beside the sidebar item slides rather than jumps.
+function placeNavMark() {
+  const on = document.querySelector('.side-nav button.on');
+  const mark = $('.side-nav .nav-mark');
+  if (!mark) return;
+  mark.style.opacity = on ? '' : '0';
+  if (on) { mark.style.height = `${on.offsetHeight}px`; mark.style.transform = `translateY(${on.offsetTop}px)`; }
 }
 
 // ---------- boot / setup / resume ----------
@@ -170,6 +188,7 @@ function showSetup(editing = null) {
   $('#fCam').value = editing?.camera ?? '';
   $('#fNotes').value = editing?.notes ?? '';
   // Half length: this match's, else the last one picked on this iPad.
+  requestAnimationFrame(syncAllSegs);
   $('#fHalf').value = String(editing?.halfMin ?? (Number(localStorage.getItem('msp.halfMin')) || CONFIG.HALF_LENGTH_MIN));
   if (editing) $('#fComp').value = editing.competition;
   $('#fDate').value = editing?.date ?? localDate();
@@ -303,14 +322,17 @@ function rememberInList(id, name) {
 // the list. The person taps that box directly, which is the only way iPad
 // Safari reliably opens the keyboard (focusing it from code often doesn't).
 const COMBO_NEW = { opposition: 'Type a new team', venue: 'Type a new venue' };
+// Typing in the top box also searches the list (2026-12-16).
+function comboOpts(input, q = '') {
+  const cur = input.value.trim().toLowerCase();
+  return searchList(S.lists[input.dataset.list], q).map((x) => `<div class="combo-opt${x.toLowerCase() === cur ? ' on' : ''}" data-pick="${esc(x)}">${esc(x)}</div>`).join('')
+    || `<div class="combo-empty muted">${q ? 'Not on the list yet. Tap Add.' : 'Nothing saved yet'}</div>`;
+}
 function renderCombo(input) {
   const box = input.nextElementSibling;
   const id = input.dataset.list;
-  const cur = input.value.trim().toLowerCase();
-  const opts = searchList(S.lists[id], '').map((x) => `<div class="combo-opt${x.toLowerCase() === cur ? ' on' : ''}" data-pick="${esc(x)}">${esc(x)}</div>`).join('')
-    || '<div class="combo-empty muted">Nothing saved yet</div>';
   box.innerHTML = `<div class="combo-new"><input type="text" class="combo-new-in" autocomplete="off" autocapitalize="words" enterkeyhint="done" placeholder="${COMBO_NEW[id] || 'Type a new name'}" aria-label="${COMBO_NEW[id] || 'New'}"><button type="button" class="combo-add" data-add-typed>Add</button></div>`
-    + opts + '<div class="combo-edit" data-edit-list>Edit this list…</div>';
+    + `<div class="combo-opts">${comboOpts(input)}</div><div class="combo-edit" data-edit-list>Edit this list…</div>`;
   box.hidden = false;
 }
 const inCombo = (input) => input.parentElement.contains(document.activeElement);
@@ -322,6 +344,7 @@ function addTyped(input) {
   if (!known) rememberInList(input.dataset.list, name);
   input.value = known ?? name;
   closeCombo(input);
+  replay(input, 'just');
 }
 for (const input of document.querySelectorAll('[data-list]')) {
   const box = input.nextElementSibling;
@@ -331,6 +354,7 @@ for (const input of document.querySelectorAll('[data-list]')) {
   // Close when focus leaves the whole combo (box or its new-name field).
   input.parentElement.addEventListener('focusout', () => setTimeout(() => { if (!inCombo(input)) box.hidden = true; }, 150));
   box.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.matches('.combo-new-in')) { e.preventDefault(); addTyped(input); } });
+  box.addEventListener('input', (e) => { if (e.target.matches('.combo-new-in')) box.querySelector('.combo-opts').innerHTML = comboOpts(input, e.target.value.trim()); });
   // pointerdown + preventDefault keeps focus while picking, except in the
   // new-name field, which must take the tap to open the keyboard.
   box.addEventListener('pointerdown', (e) => { if (!e.target.closest('.combo-new-in')) e.preventDefault(); });
@@ -342,9 +366,12 @@ for (const input of document.querySelectorAll('[data-list]')) {
     if (e.target.closest('[data-edit-list]')) { closeCombo(input); openSheet({ kind: 'list', id }); return; }
     if (e.target.closest('[data-add-typed]')) { addTyped(input); return; }
     const opt = e.target.closest('[data-pick]');
-    if (!opt) return;
+    if (!opt || box.dataset.picking) return;
+    // The row fills black, then the list closes and the box flashes.
+    box.dataset.picking = '1';
+    opt.classList.add('picked');
     input.value = opt.dataset.pick;
-    closeCombo(input);
+    afterMotion(opt, 160).then(() => { delete box.dataset.picking; closeCombo(input); replay(input, 'just'); });
   });
 }
 
@@ -463,6 +490,16 @@ async function showSavedCount(note = '') {
 }
 
 $('#seasonComp').addEventListener('change', () => showSeason());
+// Drop-downs with a few short choices become button rows (camera keeps its list: too long).
+enablePressedLook();
+segFor($('#fComp'), { Championship: 'Champ.' });
+segFor($('#fHalf'), { 20: '20', 25: '25', 30: '30', 35: '35 min' });
+segFor($('#seasonComp'), { '': 'All' });
+// Delete a past match by holding the button (a slip of the finger can't do it).
+holdToConfirm($('#sheet'), '[data-hold-delete]', 1000, () => {
+  if (S.sheet?.kind !== 'past' || !S.past) return;
+  deleteMatch(S.past.meta.id).then(() => { closeSheet(); showMatches(); }).catch((err) => banner(`Could not delete: ${err.message}`));
+});
 $('#importFiles').addEventListener('change', async (e) => {
   const picked = [...e.target.files];
   e.target.value = '';
@@ -558,12 +595,14 @@ async function renderMatchList(done) {
     if (groups.at(-1)?.key !== key) groups.push({ key, rows: [] });
     groups.at(-1).rows.push(row);
   }
+  let i = 0;
   $('#matchList').innerHTML = groups.map((g) => `<h3 class="month">${esc(g.key)}</h3><div class="group">${g.rows.map(({ m, r }) => `
-    <button class="match-row" data-past="${esc(m.id)}">
+    <button class="match-row" data-past="${esc(m.id)}" style="--i:${Math.min(i++, 14)}">
       <span class="res ${r.result}">${r.result}</span>
       <span class="mr-main"><b>v ${esc(m.opposition || '?')}${m.status === 'closed' ? ' <em class="tag">not finished</em>' : ''}</b><small>${esc(niceDate(m.date))} · ${esc(m.competition || '')}${m.venue ? ` · ${esc(m.venue)}` : ''}</small></span>
       <span class="mr-score">${formatScore(r.us)}<small>${formatScore(r.them)}</small></span><span class="chev">›</span></button>`).join('')}</div>`).join('')
     || '<p class="empty muted">No matches saved on this iPad yet. Import backups below.</p>';
+  if ($('#home').hidden) replay($('#matchList'), 'rise'); // rows ease in when the page opens
   showSavedCount();
 }
 
@@ -597,8 +636,8 @@ function pastSheetHtml() {
     <h3>Save a file</h3>
     <div class="export-list">${pick('half', 'Half-time report', 'PDF, 1st half')}${pick('full', 'Full-time report', 'PDF, whole match')}${pick('zip', 'Full match data', '.zip for the laptop and backup')}</div>
     ${saveBoxHtml()}
-    <div class="row end"><button class="danger" data-delete-match>${S.past.armed ? 'Delete for good? Tap again' : 'Delete match'}</button><button data-close>Close</button></div>
-    ${S.past.armed ? `<p class="warn small">Removes this match and all its events from the iPad. ${meta.exportedAt ? 'Your saved .zip copy is not touched.' : 'It was never saved to a file, so it cannot be brought back.'}</p>` : ''}`;
+    <div class="row end"><button class="danger hold-btn" data-hold-delete>Hold to delete match</button><button data-close>Close</button></div>
+    <p class="muted small">Hold Delete for a second. Removes this match and all its events from the iPad. ${meta.exportedAt ? 'Your saved .zip copy is not touched.' : '<b>It was never saved to a file, so it cannot be brought back.</b>'}</p>`;
 }
 
 async function showSeason() {
@@ -641,11 +680,6 @@ function handleHomeClick(b) {
   else if (S.sheet?.kind === 'past' && d.pickFile) prepareFile(d.pickFile);
   else if (S.sheet?.kind === 'past' && d.saveFile !== undefined) saveFile();
   else if (S.sheet?.kind === 'past' && d.close !== undefined) { closeSheet(); showMatches(); }
-  else if (S.sheet?.kind === 'past' && d.deleteMatch !== undefined) {
-    if (!S.past.armed) { S.past.armed = true; renderSheet(); return true; }
-    const id = S.past.meta.id;
-    deleteMatch(id).then(() => { closeSheet(); showMatches(); }).catch((err) => banner(`Could not delete: ${err.message}`));
-  }
   else return false;
   return true;
 }
@@ -975,6 +1009,7 @@ function render() {
   if (S.sheet && $('#sheet').open) renderSheet();
   fitPanel();
   fitNames($('#panelBody'));
+  glide($('#live'));
 }
 
 // Make the logging panel fit the screen height (no scrolling): shrink the
@@ -1293,11 +1328,22 @@ function openSheet(sheet) {
   // save happens straight away on the tap (iPads refuse a save that comes late).
   if (sheet.kind === 'export' || sheet.kind === 'half' || sheet.kind === 'past') { loadJsPdf().catch(() => {}); loadCrest(); checkNet(); }
   renderSheet();
-  if (!$('#sheet').open) $('#sheet').showModal();
+  const d = $('#sheet');
+  if (d.classList.contains('leaving')) { d.classList.remove('leaving'); clearTimeout(closeSheet.t); }
+  if (!d.open) { d.showModal(); glide(d); }
 }
+// Off the live screen the sheet slides away; on it, it shuts at once.
 function closeSheet() {
   S.sheet = null;
-  $('#sheet').close();
+  const d = $('#sheet');
+  if (!d.open) return;
+  if (document.body.classList.contains('live-on') || matchMedia('(prefers-reduced-motion: reduce)').matches) { d.close(); return; }
+  d.classList.add('leaving');
+  const done = () => { clearTimeout(closeSheet.t); d.removeEventListener('animationend', onEnd); if (!d.classList.contains('leaving')) return; d.classList.remove('leaving'); if (!S.sheet) d.close(); };
+  const onEnd = (e) => { if (e.target === d) done(); };
+  d.addEventListener('animationend', onEnd);
+  clearTimeout(closeSheet.t);
+  closeSheet.t = setTimeout(done, 250); // backup if the animation never reports back
 }
 
 function eventLine(ev, nums) {
@@ -1322,6 +1368,7 @@ function flagsHtml(halves) {
 function renderSheet() {
   renderSheetBody();
   fitNames($('#sheet'));
+  glide($('#sheet'));
 }
 
 function renderSheetBody() {
@@ -1596,7 +1643,7 @@ function saveBoxHtml() {
   const f = S.exportFile;
   if (!f) return `<div class="save-box muted">${S.net === 'offline' ? netWarnHtml() : 'Nothing picked yet.'}</div>`;
   const label = FILE_LABELS[f.kind];
-  if (f.status === 'making') return `<div class="save-box muted">Making the ${label.toLowerCase()}…</div>`;
+  if (f.status === 'making') return `<div class="save-box muted making">Making the ${label.toLowerCase()}…</div>`;
   if (f.status === 'error') return `<div class="save-box bad">Could not make the ${label.toLowerCase()}: ${esc(f.message)}</div>`;
   const note = {
     ready: 'Opens the iPad save menu: pick <b>Save to Files</b> (iCloud Drive or OneDrive), AirDrop, Mail…',

@@ -1,0 +1,87 @@
+/* ================================================================
+   Menu motion (JJ, 2026-12-16): things glide instead of jumping.
+   Square "Paper" look kept. Nothing here touches the live screen:
+   live taps stay instant (body.live-on switches it all off).
+   ================================================================ */
+:root { --ease-out: cubic-bezier(.2, .8, .2, 1); }
+
+/* Pressed look shows straight away, then eases back. */
+.with-side button, .setup button, #sheet button, .match-row, .combo-opt { transition: background-color .18s ease, color .18s ease; }
+.with-side button:active, .setup button:active, #sheet button:active, .combo-opt:active { transition-duration: 0s; }
+
+/* Pages rise in a touch when you switch (menu, season, setup). */
+.screen.page-in { animation: pageIn .22s var(--ease-out); }
+@keyframes pageIn { from { opacity: 0; transform: translateY(8px); } }
+
+/* Sidebar: the black marker slides to the page you picked. */
+.side-nav { position: relative; }
+.side-nav button.on { box-shadow: none !important; }
+.side-nav .nav-mark { position: absolute; left: 0; top: 0; width: 4px; height: 52px; background: var(--rule); transition: transform .22s var(--ease-out); pointer-events: none; }
+.side-nav button { transition: padding .22s var(--ease-out), background-color .18s; }
+
+/* Previous matches ease in one after another. */
+.match-list.rise .match-row { animation: rowIn .28s var(--ease-out) both; animation-delay: calc(var(--i, 0) * 18ms); }
+@keyframes rowIn { from { opacity: 0; transform: translateY(8px); } }
+
+/* Button rows that replace drop-downs. */
+.seg.sel { display: flex; border: 1px solid var(--ink); background: #fff; min-height: 42px; }
+.seg.sel button { flex: 1 1 auto; background: none; border: 0; min-height: 40px; padding: 0 10px; font-size: 14.5px; font-weight: 600; color: var(--ink); white-space: nowrap; }
+.seg.sel button.on { color: #fff; }
+.setup .grid2 .seg.sel button { flex: 1 1 0; min-width: 0; padding: 0 4px; font-size: 13.5px; }
+.row-head .seg.sel { min-width: 420px; }
+
+/* Glide, app-wide: the black block slides quickly to the new choice. */
+.glides { position: relative; isolation: isolate; }
+.glides > button { position: relative; z-index: 1; }
+.glides > .glide { position: absolute; left: 0; top: 0; z-index: 0; pointer-events: none; background: var(--ink);
+  transition: transform .18s cubic-bezier(.4, 0, .2, 1), width .18s cubic-bezier(.4, 0, .2, 1), height .18s cubic-bezier(.4, 0, .2, 1); }
+.seg.glides > button.on, .tabs.glides > button.on { background: transparent !important; }
+.seg.glides > button:active, .tabs.glides > button:active { background: transparent !important; opacity: .7; }
+/* The file list on Export: a black outline glides to the picked file. */
+.export-list.glides > .glide { background: none; box-shadow: inset 0 0 0 2px var(--ink); }
+.export-list.glides > button.on { box-shadow: none !important; }
+
+/* Pop-up sheets slide up and fade; closing reverses it. */
+body:not(.live-on) #sheet[open] { animation: sheetIn .22s var(--ease-out); }
+body:not(.live-on) #sheet[open]::backdrop { animation: fadeIn .22s ease; }
+body:not(.live-on) #sheet.leaving { animation: sheetOut .15s ease-in forwards; }
+body:not(.live-on) #sheet.leaving::backdrop { animation: fadeOut .15s ease-in forwards; }
+@keyframes sheetIn { from { opacity: 0; transform: translateY(14px); } }
+@keyframes sheetOut { to { opacity: 0; transform: translateY(10px); } }
+@keyframes fadeIn { from { opacity: 0; } }
+@keyframes fadeOut { to { opacity: 0; } }
+
+/* Pick-lists grow out of the box you tapped. */
+.combo-list:not([hidden]) { animation: comboIn .18s var(--ease-out); transform-origin: top center; }
+@keyframes comboIn { from { opacity: 0; transform: scaleY(.94) translateY(-4px); } }
+/* Picking: the row fills black from the left, then the list closes. */
+.combo-opt { position: relative; isolation: isolate; }
+.combo-opt::before { content: ""; position: absolute; inset: 0; z-index: -1; background: var(--ink); transform: scaleX(0); transform-origin: left; transition: transform .16s var(--ease-out); }
+.combo-opt.picked { color: #fff; }
+.combo-opt.picked::before { transform: none; }
+.combo-opt.picked::after { background: #fff; }
+/* The box you picked into flashes once so you see it took. */
+.combo input.just { animation: justPicked .6s ease-out; }
+@keyframes justPicked { 0% { background-color: #e8e8e4; border-color: var(--ink); } 100% { background-color: #fff; } }
+.combo-empty { animation: fadeIn .2s; }
+
+/* Tick boxes squash when pressed and spring back. */
+.toggle input[type=checkbox] { transition: transform .32s cubic-bezier(.3, 1.8, .5, 1); }
+.toggle:active input[type=checkbox] { transform: scale(1.2, .78); transition-duration: .07s; }
+
+/* Making a file: the box fills like a progress bar. */
+.save-box.making { position: relative; overflow: hidden; }
+.save-box.making::after { content: ""; position: absolute; left: 0; bottom: 0; height: 4px; width: 100%; background: var(--ink); transform-origin: left; animation: making 1.6s cubic-bezier(.1, .6, .3, 1) forwards; }
+@keyframes making { from { transform: scaleX(0); } to { transform: scaleX(.92); } }
+.save-box [data-save-file] { animation: fadeIn .2s; }
+
+/* Hold to delete: red fills across while held; let go early and it drains back. */
+.hold-btn { position: relative; isolation: isolate; overflow: hidden; touch-action: none; -webkit-touch-callout: none; }
+.hold-btn::before { content: ""; position: absolute; inset: 0; z-index: -1; background: var(--miss); transform: scaleX(0); transform-origin: left; transition: transform .25s var(--ease-out); }
+.hold-btn.holding::before { transform: scaleX(1); transition: transform var(--hold, 1s) linear; }
+.hold-btn.holding, .hold-btn.confirmed { color: #fff !important; }
+.hold-btn.confirmed::before { transform: scaleX(1); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0s !important; transition-duration: 0s !important; }
+}

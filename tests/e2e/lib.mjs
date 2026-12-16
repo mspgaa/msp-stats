@@ -41,6 +41,7 @@ export async function setupMatch(page, { opp = null, starters = 15, subs = 8, tu
   await click(page, '#fOpp');
   const pick = opp ? `#fOpp + .combo-list [data-pick="${opp}"]` : '#fOpp + .combo-list [data-pick]';
   await click(page, pick);
+  await page.waitForSelector('#fOpp + .combo-list', { state: 'hidden' }); // the pick animates, then the list closes
   for (const [id, on] of [['turnovers', turnovers], ['kickouts_ours', koOurs], ['kickouts_theirs', koTheirs], ['opp_shots', oppShots]]) {
     const box = page.locator(`[data-module="${id}"]`);
     if ((await box.isChecked()) !== on) await box.click({ force: true });

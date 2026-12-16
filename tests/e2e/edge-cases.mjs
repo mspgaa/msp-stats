@@ -39,9 +39,15 @@ check('card label', (await page.locator('#strip .tx b').innerText()), "1' Black 
 await click(page, '#nextHalf'); await click(page, '[data-confirm-half]');
 await click(page, '#nextHalf'); await click(page, '[data-end-match]'); await click(page, '[data-end-match]');
 await page.waitForSelector('#home:not([hidden])');
-await click(page, '[data-past]'); await click(page, '[data-delete-match]');
-check('delete asks twice', await page.locator('[data-delete-match]').textContent(), 'Delete for good? Tap again');
-await click(page, '[data-delete-match]'); await page.waitForTimeout(400);
+await click(page, '[data-past]');
+// Delete needs a 1-second hold: a tap or a short press does nothing.
+const del = page.locator('[data-hold-delete]');
+await del.click(); await page.waitForTimeout(300);
+check('a tap does not delete', await page.locator('#sheet[open]').count(), 1);
+const bx = await del.boundingBox();
+await page.mouse.move(bx.x + 20, bx.y + 10); await page.mouse.down(); await page.waitForTimeout(400); await page.mouse.up(); await page.waitForTimeout(300);
+check('a short press does not delete', await page.locator('#sheet[open]').count(), 1);
+await page.mouse.down(); await page.waitForTimeout(1200); await page.mouse.up(); await page.waitForTimeout(600);
 check('match gone', await page.locator('[data-past]').count(), 0);
 check('events gone', await page.evaluate(() => new Promise((res) => { const r = indexedDB.open('msp-stats'); r.onsuccess = () => { const q = r.result.transaction('events').objectStore('events').count(); q.onsuccess = () => res(q.result); }; })), 0);
 console.log(errors.filter((e) => !e.includes('Offline'))); console.log(fails.length ? 'FAILED' : 'ALL OK');
