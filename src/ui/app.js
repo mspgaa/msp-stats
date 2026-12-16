@@ -1724,16 +1724,14 @@ document.addEventListener('click', (e) => {
   }
 
   if (d.mode) {
-    // Tiny slide-fade so the switch isn't a hard cut (taps still work during it).
+    // Tiny slide of the buttons panel so the switch isn't a hard cut (taps still work during it).
     const order = tabs().map(([k]) => k);
     const dir = order.indexOf(d.mode) >= order.indexOf(S.mode) ? 1 : -1;
     const changed = d.mode !== S.mode;
     S.mode = d.mode; S.pending = blankPending(); render();
     if (changed) {
       $('#panelBody').style.setProperty('--dx', `${dir * 14}px`);
-      replay($('#panelBody'), 'tab-in');
-      replay($('#pitch'), 'fade-in');
-      replay($('#filters'), 'fade-in');
+      replay($('#panelBody'), 'tab-in'); // the pitch just swaps (JJ: a fade there flashed)
     }
   }
   else if (d.subs !== undefined) { S.showSubs = !S.showSubs; render(); if (S.sheet) renderSheet(); }
