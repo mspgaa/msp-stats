@@ -1334,9 +1334,10 @@ function renderStrip() {
     el.innerHTML = `${box}<div class="to-how"><span class="q">How?<small>optional</small></span>${Object.entries(TURNOVER_HOW).map(([k, v]) => `<button data-to-how="${k}">${v.label}</button>`).join('')}<span class="run" style="--dur:${CONFIG.TO_HOW_WINDOW_MS}ms;--delay:${hw.at - t}ms"></span></div>`;
     return;
   }
-  // Attack chains: who won the throw-in, for the first seconds of each half.
+  // Attack chains: who won the throw-in. Only at the start of each half:
+  // gone after a tap, after anything else is logged, or after 30 s.
   if (S.meta.tracked?.attack_chains && Clock.isRunning(c) && nowMs < CONFIG.THROW_IN_WINDOW_MS
-    && !activeEvents(S.log).some((ev) => ev.type === 'throw_in' && ev.half === c.half)) {
+    && !activeEvents(S.log).some((ev) => ev.half === c.half)) { // gone once anything is logged this half
     el.innerHTML = `${box}<div class="to-how"><span class="q">Throw-in<small>optional</small></span><button data-throw-in="won">${esc(US)} won</button><button class="them" data-throw-in="lost">${esc(themShort())} won</button><span></span><span class="run" style="--dur:${CONFIG.THROW_IN_WINDOW_MS}ms;--delay:${-nowMs}ms"></span></div>`;
     clearTimeout(renderStrip.ti);
     renderStrip.ti = setTimeout(renderStrip, CONFIG.THROW_IN_WINDOW_MS - nowMs + 50);
