@@ -120,3 +120,14 @@ test('CSV round trip keeps the turnover type', async () => {
   const back = csvToEvents(eventsToCsv(log));
   assert.deepEqual(back.map((e) => e.how), ['error', null]);
 });
+
+test('throw-in tap: lost clears the half-start default, won keeps it', () => {
+  const { log, mk } = makeLog();
+  mk('throw_in', 'lost', {}, { half: 1, timeMs: 0 });
+  const a1 = mk('attack', 'wide', { player: 14 }, { half: 1, timeMs: 60000 });
+  mk('throw_in', 'won', {}, { half: 2, timeMs: 0 });
+  const a2 = mk('attack', 'point', { player: 14 }, { half: 2, timeMs: 60000 });
+  const st = attackStarts(log);
+  assert.equal(st.get(a1.id), 'unknown');
+  assert.equal(st.get(a2.id), 'throw_in');
+});

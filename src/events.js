@@ -82,6 +82,17 @@ export const EVENT_TYPES = Object.freeze({
     },
   },
 
+  // Who won the throw-in at the start of a half (attack chains, JJ 2026-12-17).
+  // Optional tap when the clock starts; stamped at 0:00 of the half.
+  throw_in: {
+    label: 'Throw-in',
+    module: 'attack_chains',
+    outcomes: {
+      won: { label: 'Throw-in won', short: 'TI ✓' },
+      lost: { label: 'Throw-in lost', short: 'TI ✗' },
+    },
+  },
+
   opp_score: {
     label: 'Opposition score',
     module: 'score',
@@ -199,7 +210,7 @@ export function missingDetails(ev, tracked = {}) {
 export function describe(ev, names = { us: 'Us', them: 'Opp' }) {
   const def = outcomeDef(ev.type, ev.outcome);
   if (ev.type === 'kickout') return `${ev.team === 'ours' ? names.us : names.them} KO: ${def.label.toLowerCase()}`;
-  if (ev.type === 'sub' || ev.type === 'turnover') return def.label;
+  if (ev.type === 'sub' || ev.type === 'turnover' || ev.type === 'throw_in') return def.label;
   if (ev.type === 'card') return `${ev.team === 'ours' ? names.us : names.them} ${def.label.toLowerCase()}`;
   if (ev.type === 'opp_score') return `${names.them} ${def.label.toLowerCase()} ${ev.delta > 0 ? '+' : '−'}`;
   if (ev.type === 'opp_shot') return `${names.them} ${def.label.toLowerCase()}${ev.fromFree ? ' (free)' : ''}`;

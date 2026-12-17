@@ -6,7 +6,7 @@
 //   our kickout we kept       -> 'ko_ours'
 //   their kickout we won      -> 'ko_theirs'
 //   turnover won              -> 'turnover'
-//   start of each half        -> 'throw_in'
+//   start of each half        -> 'throw_in' (unless a throw-in lost was tapped)
 // and forget it when they get the ball (kickout lost, turnover lost, they
 // shoot or score). The next attack takes that start; then it is used up.
 // An attack with nothing remembered gets 'unknown' ("start not logged"),
@@ -46,6 +46,9 @@ export function attackChainStarts(log) {
       set(kickoutWeWon(ev) ? (ev.team === 'ours' ? 'ko_ours' : 'ko_theirs') : null, ev);
     } else if (ev.type === 'turnover') {
       set(ev.outcome === 'won' ? 'turnover' : null, ev);
+    } else if (ev.type === 'throw_in') {
+      // Tapped: replaces the "start of half = throw-in" default.
+      set(ev.outcome === 'won' ? 'throw_in' : null, ev);
     } else if (ev.type === 'opp_shot' || (ev.type === 'opp_score' && (oppScoreEntry(ev)?.n ?? 0) > 0)) {
       set(null);
     } else if (ev.type === 'attack') {

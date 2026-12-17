@@ -54,6 +54,8 @@ export const CONFIG = Object.freeze({
   REDO_WINDOW_MS: 8000,
   // After a T/O won (attack chains on), how long the 3 "how" buttons stay.
   TO_HOW_WINDOW_MS: 10000,
+  // Attack chains: the "who won the throw-in?" buttons stay for this much of each half.
+  THROW_IN_WINDOW_MS: 30000,
   // Two taps on the same logging button within this time log once.
   DOUBLE_TAP_MS: 700,
   // A shot spot further than this from the goal being attacked is in the wrong

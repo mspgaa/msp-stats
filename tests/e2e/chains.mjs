@@ -25,6 +25,11 @@ const to = async (kind, p) => { await click(page, `[data-field-player="${p}"]`);
 const ko = async (team, we, contest, x, y) => { await click(page, `[data-mode="${team}"]`); await tapPitch(page, x, y); await click(page, `[data-ko="${we ? 1 : 0}-${contest}"]`); await click(page, '[data-mode="attack"]'); };
 
 await click(page, '#clockToggle');
+check('throw-in buttons when the half starts', await page.locator('[data-throw-in]').count(), 2);
+await page.screenshot({ path: '/tmp/chains-throwin.png' });
+await at(0.2); await click(page, '[data-throw-in="won"]');
+check('throw-in buttons gone after a tap', await page.locator('[data-throw-in]').count(), 0);
+check('last event: throw-in won', (await page.locator('.strip .last b').innerText()).includes('Throw-in · MSP won'), true);
 await at(1); await shot(14, 'wide');               // throw-in -> wide
 await at(2); await ko('ours', true, 'clean', 40, 40);
 await at(3); await shot(11, 'point');              // our KO kept -> point

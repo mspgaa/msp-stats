@@ -704,12 +704,12 @@ function playerText(n) {
 }
 const playerIdFor = (n) => lineupEntry(S.meta?.lineup, n)?.playerId ?? null;
 
-function logEvent(fields) {
+function logEvent(fields, at = null) {
   const t = now();
   if (fields.player != null && fields.team !== 'theirs') fields = { ...fields, playerId: playerIdFor(fields.player) };
   const ev = createEvent(fields, {
     id: newId(), matchId: S.meta.id, seq: nextSeq(S.log), half: S.meta.clock.half,
-    timeMs: Clock.elapsedMs(S.meta.clock, t), now: t,
+    timeMs: at ?? Clock.elapsedMs(S.meta.clock, t), now: t,
   });
   S.log = appendEvent(S.log, ev);
   S.lastActivity = t;
@@ -1292,6 +1292,7 @@ function lastLabel(ev) {
   const nm = (n) => { const p = lineupEntry(S.meta?.lineup, n); return p ? surnameInitial(p.name) : `#${n}`; };
   if (ev.type === 'sub') return { min, text: `${nm(ev.player)} on for ${nm(ev.offPlayer)}${ev.outcome === 'blood' ? ' (blood)' : ''}`, cls: 'neutral' };
   if (ev.type === 'card') return { min, text: `${def.label}: ${ev.team === 'ours' ? (ev.player != null ? nm(ev.player) : US) : `${them()}${ev.player != null ? ` #${ev.player}` : ''}`}`, cls: 'neutral' };
+  if (ev.type === 'throw_in') return { min, text: ev.outcome === 'won' ? `Throw-in · ${US} won` : `Throw-in · ${them()} won`, cls: ev.outcome === 'won' ? 'score' : 'miss' };
   if (ev.type === 'turnover') return { min, text: `${ev.player != null ? nm(ev.player) : US} · ${def.label}${ev.how ? ` (${TURNOVER_HOW[ev.how].label.toLowerCase()})` : ''}`, cls: ev.outcome === 'won' ? 'score' : 'miss' };
   return { min, text: shortLabel(ev), cls: 'neutral' };
 }
@@ -1331,6 +1332,14 @@ function renderStrip() {
   const hw = S.howFor;
   if (hw && last?.id === hw.id && last.type === 'turnover' && last.outcome === 'won' && !last.how && t - hw.at < CONFIG.TO_HOW_WINDOW_MS) {
     el.innerHTML = `${box}<div class="to-how"><span class="q">How?<small>optional</small></span>${Object.entries(TURNOVER_HOW).map(([k, v]) => `<button data-to-how="${k}">${v.label}</button>`).join('')}<span class="run" style="--dur:${CONFIG.TO_HOW_WINDOW_MS}ms;--delay:${hw.at - t}ms"></span></div>`;
+    return;
+  }
+  // Attack chains: who won the throw-in, for the first seconds of each half.
+  if (S.meta.tracked?.attack_chains && Clock.isRunning(c) && nowMs < CONFIG.THROW_IN_WINDOW_MS
+    && !activeEvents(S.log).some((ev) => ev.type === 'throw_in' && ev.half === c.half)) {
+    el.innerHTML = `${box}<div class="to-how"><span class="q">Throw-in<small>optional</small></span><button data-throw-in="won">${esc(US)} won</button><button class="them" data-throw-in="lost">${esc(themShort())} won</button><span></span><span class="run" style="--dur:${CONFIG.THROW_IN_WINDOW_MS}ms;--delay:${-nowMs}ms"></span></div>`;
+    clearTimeout(renderStrip.ti);
+    renderStrip.ti = setTimeout(renderStrip, CONFIG.THROW_IN_WINDOW_MS - nowMs + 50);
     return;
   }
   el.innerHTML = `${box}<div class="tl"><span class="lab us">${esc(US)}</span><span class="lab them">${esc(themShort())}</span>
@@ -1427,6 +1436,8 @@ function renderSheetBody() {
       body = `<div class="outs two">${Object.entries(o).map(([k, v]) => `<button class="out ${ev.outcome === k ? 'on' : ''}" data-set-to="${k}">${v.label}</button>`).join('')}</div>
         ${ev.outcome === 'won' && S.meta.tracked?.attack_chains ? `<h3>How was it won? <small class="muted">optional</small></h3><div class="outs">${Object.entries(TURNOVER_HOW).map(([k, v]) => `<button class="out ${ev.how === k ? 'on' : ''}" data-set-how="${k}">${v.label}</button>`).join('')}</div>` : ''}
         <h3>Player</h3>${playerChips(ev.player, 'data-set-player')}`;
+    } else if (ev.type === 'throw_in') {
+      body = `<div class="outs two"><button class="out ${ev.outcome === 'won' ? 'on' : ''}" data-set-throw="won">${esc(US)} won</button><button class="out ${ev.outcome === 'lost' ? 'on' : ''}" data-set-throw="lost">${esc(them())} won</button></div>`;
     } else if (ev.type === 'card') {
       body = `${cardColourButtons(ev.outcome, 'data-set-card')}
         <h3>Player</h3>${ev.team === 'ours' ? playerChips(ev.player, 'data-set-player') : oppNumberChips(ev.player, 'data-set-player')}`;
@@ -1787,6 +1798,8 @@ document.addEventListener('click', (e) => {
   }
   else if (editing && d.setTo) patchEvent(editing.id, { outcome: d.setTo, ...(d.setTo === 'won' ? {} : { how: null }) });
   else if (editing && d.setHow) patchEvent(editing.id, { how: editing.how === d.setHow ? null : d.setHow });
+  else if (d.throwIn) logEvent({ type: 'throw_in', outcome: d.throwIn }, 0); // stamped 0:00 so it comes first
+  else if (editing && d.setThrow) patchEvent(editing.id, { outcome: d.setThrow });
   else if (d.toHow) { const id = S.howFor?.id; S.howFor = null; if (id && byId(id)) patchEvent(id, { how: d.toHow }); }
   else if (editing && d.setCard) patchEvent(editing.id, { outcome: d.setCard });
   else if (d.fieldPlayer) {
@@ -1868,7 +1881,7 @@ document.addEventListener('click', (e) => {
       banner(`${Clock.halfLabel(c.half)} time is up. New half? Pause and tap Next half first.`);
       setTimeout(() => banner(''), 6000);
     }
-    saveMeta(); renderClock();
+    saveMeta(); renderClock(); renderStrip();
   } else if (d.nudge) { S.meta = { ...S.meta, clock: Clock.nudge(S.meta.clock, Number(d.nudge), now()) }; saveMeta(); renderClock(); }
   else if (b.id === 'nextHalf') openSheet({ kind: 'half' });
   else if (b.id === 'clockAdjust') openSheet({ kind: 'clock' });

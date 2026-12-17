@@ -510,9 +510,11 @@ label.notes textarea { margin: 0; padding: 8px 10px; min-height: 0; resize: vert
 .notes-fold .notes { margin-top: 6px; }
 
 /* Attack chains: "how was the T/O won?" buttons in place of the strip timeline (2026-12-17). */
-.strip .to-how { position: relative; display: grid; grid-template-columns: auto repeat(3, minmax(0, 1fr)); gap: 8px; align-items: stretch; min-height: 58px; }
+/* Same height as the timeline it replaces, so the logging panel never moves. */
+#strip .to-how { position: relative; display: grid; grid-template-columns: auto repeat(3, minmax(0, 1fr)); gap: 8px; align-items: stretch; height: 48px; min-height: 0; }
 .strip .to-how .q { align-self: center; font-weight: 800; font-size: 15px; line-height: 1.1; padding-right: 4px; }
 .strip .to-how .q small { display: block; font-size: 11.5px; font-weight: 500; color: var(--muted); }
-.strip .to-how button { background: var(--score); color: #fff; font-size: 16px; font-weight: 700; min-height: 52px; }
+#strip .to-how button { background: var(--score); color: #fff; font-size: 16px; font-weight: 700; min-height: 0; height: 100%; }
 .strip .to-how .run { position: absolute; left: 0; right: 0; bottom: -4px; height: 3px; background: var(--ink); transform-origin: left; animation: run var(--dur) linear var(--delay) forwards; }
 .stats-table .sub-row { padding-left: 14px; color: var(--muted); font-weight: 500; }
+#strip .to-how button.them { background: #fff; color: var(--miss); border: 2px solid var(--miss); }
