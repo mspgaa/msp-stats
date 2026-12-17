@@ -86,3 +86,37 @@ test('not tracked -> null; per half matches whole-match derivation', () => {
   assert.equal(rowOf(h2, 'turnover').attacks, 1);
   assert.equal(rowOf(h2, 'ko_ours').attacks, 0);
 });
+
+test('turnover type: conversion per type, untapped counted apart', () => {
+  const { log, mk } = makeLog();
+  mk('turnover', 'won', { player: 6, how: 'forced' }); mk('attack', 'point', { player: 14 });
+  mk('turnover', 'won', { player: 6, how: 'forced' }); mk('attack', 'wide', { player: 14 });
+  mk('turnover', 'won', { player: 6, how: 'error' }); mk('attack', 'goal', { player: 14 });
+  mk('turnover', 'won', { player: 6 }); mk('attack', 'point', { player: 14 });
+  const s = chainSummary(log);
+  const how = (id) => s.byHow.find((h) => h.id === id);
+  assert.deepEqual(how('forced').conversion, { n: 1, d: 2, pct: 50 });
+  assert.deepEqual(how('error').conversion, { n: 1, d: 1, pct: 100 });
+  assert.equal(how('free').attacks, 0);
+  assert.equal(how('unset').attacks, 1);
+  // the types add up to the turnover-won row
+  assert.equal(s.byHow.reduce((n, h) => n + h.attacks, 0), rowOf(s, 'turnover').attacks);
+});
+
+test('how is kept only on turnovers, and only known values', async () => {
+  const { createEvent } = await import('../src/events.js');
+  const ctx = { id: 'x', matchId: 'm', seq: 1, half: 1, timeMs: 0, now: 0 };
+  assert.equal(createEvent({ type: 'turnover', outcome: 'won', how: 'free' }, ctx).how, 'free');
+  assert.equal(createEvent({ type: 'turnover', outcome: 'won', how: 'nonsense' }, ctx).how, null);
+  assert.equal(createEvent({ type: 'attack', outcome: 'point', how: 'free' }, ctx).how, null);
+});
+
+test('CSV round trip keeps the turnover type', async () => {
+  const { eventsToCsv } = await import('../src/csv.js');
+  const { csvToEvents } = await import('../src/import.js');
+  const { log, mk } = makeLog();
+  mk('turnover', 'won', { player: 6, how: 'error' });
+  mk('turnover', 'won', { player: 6 });
+  const back = csvToEvents(eventsToCsv(log));
+  assert.deepEqual(back.map((e) => e.how), ['error', null]);
+});

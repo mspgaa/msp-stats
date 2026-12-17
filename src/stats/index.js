@@ -37,4 +37,4 @@ export { kickoutSummary } from './kickouts.js';
 export { cardState, menAt, cardCounts } from './cards.js';
 export { turnoverSummary } from './turnovers.js';
 export { oppShotList, oppShotSummary, mirrored, oppShotScored } from './opp-shots.js';
-export { CHAIN_STARTS, attackStarts, chainSummary, chainEnd } from './chains.js';
+export { CHAIN_STARTS, attackStarts, attackChainStarts, chainSummary, chainEnd } from './chains.js';

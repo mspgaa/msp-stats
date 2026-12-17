@@ -32,7 +32,20 @@ await at(4); await ko('theirs', true, 'break', 40, 80);
 await at(5); await shot(13, 'goal', 42, 128);      // their KO won -> goal
 await at(6); await ko('ours', false, 'break', 40, 50); // lost: nothing pending
 await at(7); await to('won', 6);
-await at(8); await shot(12, 'turnover');           // turnover won -> turnover
+// The 3 "how" buttons take the timeline's place; the T/O is already logged.
+check('how buttons show after T/O won', await page.locator('[data-to-how]').count(), 3);
+check('logging buttons still there', await page.locator('[data-attack="point"]').isVisible(), true);
+await page.screenshot({ path: '/tmp/chains-how.png' });
+await click(page, '[data-to-how="forced"]');
+check('how buttons gone after a tap', await page.locator('[data-to-how]').count(), 0);
+check('last event says how', (await page.locator('.strip .last b').innerText()).includes('tackle / block'), true);
+await at(8); await shot(12, 'turnover');           // turnover won (tackle) -> turnover
+await at(8.5); await to('won', 6);                 // skipped: logging carries on
+await at(8.7); await shot(9, 'point', 35, 115);    // turnover won (no type) -> point
+await at(8.8); await to('won', 7);
+await page.clock.fastForward(10500); el += 10500;
+check('how buttons time out', await page.locator('[data-to-how]').count(), 0);
+await at(8.99); await ko('ours', false, 'clean', 40, 50); // lost: clears the T/O won
 await at(9); await shot(15, 'point');              // nothing logged -> start not logged
 await at(10); await ko('theirs', true, 'clean', 30, 70);
 await at(11); await shot(10, 'point', 30, 110);    // their KO won -> point
@@ -42,7 +55,9 @@ const st = await page.locator('#statsTables').innerText();
 const line = (label) => st.split('\n').find((l) => l.startsWith(label))?.replace(/\s+/g, ' ');
 check('their KO won 2/2', line('Their kickout won')?.includes('2/2'), true);
 check('our KO kept 1/1', line('Our kickout kept')?.includes('1/1'), true);
-check('turnover won 0/1', line('Turnover won')?.includes('0/1'), true);
+check('turnover won 1/2', line('Turnover won')?.includes('1/2'), true);
+check('tackle / block 0/1', line('Tackle / block')?.includes('0/1'), true);
+check('type not tapped 1/1', line('Type not tapped')?.includes('1/1'), true);
 check('throw-in 0/1', line('Throw-in')?.includes('0/1'), true);
 check('start not logged 1/1', line('Start not logged')?.includes('1/1'), true);
 check('stats view does not scroll', await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight), true);
@@ -64,7 +79,7 @@ const [dl] = await Promise.all([page.waitForEvent('download'), click(page, '[dat
 await dl.saveAs('/tmp/chains-ft.pdf');
 const txt = execSync('pdftotext -layout /tmp/chains-ft.pdf -').toString().replace(/ +/g, ' ');
 check('PDF has 5 pages', /page 5 of 5/.test(txt), true);
-check('PDF attack chains page', /page 3 of 5: Attack chains/.test(txt) && /Their kickout won 2\/2 \(100%\)/.test(txt), true);
+check('PDF attack chains page', /page 3 of 5: Attack chains/.test(txt) && /Their kickout won 2\/2 \(100%\)/.test(txt) && /- Tackle \/ block 0\/1 \(0%\)/.test(txt), true);
 const errs = errors.filter((e) => !e.includes('Offline copy not installed'));
 console.log(errs);
 console.log(fails.length || errs.length ? `${fails.length} FAILED` : 'ALL OK');

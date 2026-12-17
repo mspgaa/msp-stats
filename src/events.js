@@ -95,6 +95,17 @@ export const EVENT_TYPES = Object.freeze({
 
 export const TEAMS = ['ours', 'theirs'];
 
+// How a turnover was won (attack chains trial, JJ 2026-12-17). Optional:
+// a T/O won logs straight away; the type is a skippable tap after it.
+// A T/O won = they had the ball and we got it (incl. their kick over the
+// sideline, or a free they gave away in possession). A foul on us while we
+// have the ball is NOT a turnover.
+export const TURNOVER_HOW = Object.freeze({
+  forced: { label: 'Tackle / block', short: 'Forced' },
+  error: { label: 'Their error', short: 'Error' },
+  free: { label: 'Free / sideline', short: 'Free/SL' },
+});
+
 export function outcomeDef(type, outcome) {
   return EVENT_TYPES[type]?.outcomes[outcome] ?? null;
 }
@@ -160,6 +171,7 @@ export function createEvent(fields, ctx) {
     offPlayer: fields.offPlayer ?? null,
     offPlayerId: fields.offPlayerId ?? null,
     fromFree: !!fields.fromFree,
+    how: type === 'turnover' && TURNOVER_HOW[fields.how] ? fields.how : null, // turnover won only
     delta: type === 'opp_score' ? (fields.delta ?? 1) : null,
     deleted: false,
   };

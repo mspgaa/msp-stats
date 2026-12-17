@@ -669,16 +669,20 @@ function pageChains(k, R, scope, halves) {
   const shown = tot.rows.filter((r) => r.id !== 'unknown' || r.attacks);
   const sum = (e) => tot.rows.reduce((n, r) => n + r[e], 0);
 
+  // Turnover-won starts split by how the ball was won (only types that happened).
+  const hows = tot.byHow.filter((h) => h.attacks);
+  const lines = shown.flatMap((r) => [{ ...r, key: 'rows' }, ...(r.id === 'turnover' ? hows.map((h) => ({ ...h, key: 'byHow', label: `   - ${h.label}` })) : [])]);
+  const rowH = lines.length > 7 ? 5.6 : 7.4;
   let a = panel(k, M, 30, 185, 62, 'Scores / attacks, by how the attack started');
   table(k, a, ['', ...cols.map((h) => (h === 'all' ? 'Total' : halfLabel(h)))],
-    shown.map((r) => [r.label, ...per.map((p) => ndp(p.rows.find((x) => x.id === r.id).conversion))]),
-    { widths: [0.31, ...cols.map(() => 0.69 / cols.length)], rowH: 7.4 });
+    lines.map((r) => [r.label, ...per.map((p) => ndp(p[r.key].find((x) => x.id === r.id).conversion))]),
+    { widths: [0.31, ...cols.map(() => 0.69 / cols.length)], rowH });
 
-  a = panel(k, M, 98, 185, 62, 'How they ended (whole report)');
+  a = panel(k, M, 98, 185, 68, 'How they ended (whole report)');
   table(k, a, ['Started from', 'Attacks', 'Scores', 'Missed shots', 'Turnovers', 'Conversion'],
-    [...shown.map((r) => [r.label, r.attacks, r.score, r.miss, r.turnover, pc(r.conversion)]),
+    [...lines.map((r) => [r.label, r.attacks, r.score, r.miss, r.turnover, pc(r.conversion)]),
       ['All attacks', tot.attacks, ...['score', 'miss', 'turnover'].map(sum), pc(ratio(sum('score'), tot.attacks))]],
-    { widths: [0.3, 0.14, 0.14, 0.14, 0.14, 0.14], rowH: 7.4, boldLast: true });
+    { widths: [0.3, 0.14, 0.14, 0.14, 0.14, 0.14], rowH, boldLast: true });
 
   // Bars: one per start, length = attacks, split by how they ended.
   a = panel(k, 199, 30, 88, 130, 'Attacks by start');
@@ -702,7 +706,7 @@ function pageChains(k, R, scope, halves) {
   });
 
   k.font(7.5); k.ink(MUTED);
-  doc.text(doc.splitTextToSize('Worked out from the log, no extra taps: an attack starts from the last time we won the ball before it (our kickout kept, their kickout won, a turnover won, or the throw-in at the start of a half). "Start not logged" means no ball won was logged before that attack, usually a turnover won that was missed. It is never guessed.', 185), M, 170);
+  doc.text(doc.splitTextToSize('Worked out from the log: an attack starts from the last time we won the ball before it (our kickout kept, their kickout won, a turnover won, or the throw-in at the start of a half). "Start not logged" means no ball won was logged before that attack, usually a turnover won that was missed. It is never guessed. Turnover types (tackle/block, their error, free/sideline) are an optional tap after a T/O won.', 185), M, 172);
 
   footer(k, R, `Attack starts known for ${nd(tot.known)} attacks (${pc(tot.known)})${tot.known.pct != null && tot.known.pct < 80 ? '  ·  under 80%: treat the split with care' : ''}`);
 }
