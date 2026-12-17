@@ -81,6 +81,8 @@ export const CONFIG = Object.freeze({
     { id: 'opp_shots', label: 'Opposition shots + shot map', locked: false, default: true, available: true },
     { id: 'player_on_attacks', label: 'Player on every attack outcome', locked: false, default: true, available: true },
     { id: 'turnovers', label: 'Turnovers (won and lost)', locked: false, default: false, available: true },
+    // Worked out from kickouts + turnovers won, so it switches turnovers on too.
+    { id: 'attack_chains', label: 'Attack chains (how each attack started)', locked: false, default: false, available: true, needs: 'turnovers' },
   ]),
 });
 

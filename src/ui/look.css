@@ -466,7 +466,8 @@ input::placeholder { color: #9a9a9f; font-weight: 400; }
   .setup .card .list-head { margin-bottom: 4px; }
   .setup .card h2 { margin: 8px 0 4px; }
   .setup .grid2 { gap: 6px 14px; }
-  .setup .toggle { min-height: 30px; }
+  .setup .toggle { min-height: 26px; } /* 7 toggles since attack chains (2026-12-17) */
+  .setup .toggles { margin: 4px 0 10px; }
   .setup .big { min-height: 46px; }
 }
 .sheet { max-height: calc(100vh - 32px); max-height: calc(100dvh - 32px); }

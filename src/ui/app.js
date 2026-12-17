@@ -6,7 +6,7 @@ import { EVENT_TYPES, createEvent, describe, isShot, kickoutOutcome, kickoutWeWo
 import { appendEvent, activeEvents, attackNumbers, deleteEvent, lastActive, nextSeq, repeatKickout, sortEvents, updateEvent } from '../log.js';
 import { shotSpotFix } from '../pitch.js';
 import * as Clock from '../clock.js';
-import { matchSummary, formatScore, shotList, oppScore, lastScore, cardState, oppShotList, mirrored } from '../stats/index.js';
+import { matchSummary, formatScore, shotList, oppScore, lastScore, cardState, oppShotList, mirrored, CHAIN_STARTS, attackStarts } from '../stats/index.js';
 import { matchResult, seasonSummary } from '../stats/season.js';
 import { eventsToCsv, matchHeader } from '../csv.js';
 import { deleteMatch, loadEvents, loadListRecord, loadMatches, loadSquad, saveEvent, saveList, saveMatch, saveSquad } from '../db.js';
@@ -205,6 +205,16 @@ function showSetup(editing = null) {
       <input type="checkbox" data-module="${m.id}" ${isOn(m) ? 'checked' : ''} ${m.locked || !m.available ? 'disabled' : ''}>
       <span>${m.label}${m.locked ? ' <em>always on</em>' : ''}${m.available ? '' : ' <em>coming later</em>'}</span>
     </label>`).join('');
+  // Ticking attack chains ticks turnovers; unticking turnovers unticks chains.
+  $('#fModules').onchange = (e) => {
+    const id = e.target.dataset?.module;
+    if (!id) return;
+    for (const m of CONFIG.STAT_MODULES.filter((x) => x.needs)) {
+      const box = $(`[data-module="${m.id}"]`); const need = $(`[data-module="${m.needs}"]`);
+      if (id === m.id && box.checked) need.checked = true;
+      if (id === m.needs && !need.checked) box.checked = false;
+    }
+  };
   renderTeamPick();
   const [u1, u2] = editing?.colours?.us ?? S.lastColours ?? CONFIG.TEAM_COLOURS;
   const [t1, t2] = editing?.colours?.them ?? CONFIG.OPP_COLOURS;
@@ -429,6 +439,8 @@ $('#setupForm').addEventListener('submit', async (e) => {
     const box = $(`[data-module="${m.id}"]`);
     return [m.id, m.available && (m.locked || !!box?.checked)];
   }));
+  // A module that needs another (attack chains need turnovers) is off without it.
+  for (const m of CONFIG.STAT_MODULES) if (m.needs && !tracked[m.needs]) tracked[m.id] = false;
   const lineup = buildLineup(S.squad, S.picks);
   const problems = lineupProblems(lineup);
   if (problems.length) { banner(`Fix the team first: ${problems.join('. ')}`); return; }
@@ -1077,6 +1089,14 @@ function renderStatsView() {
       ${row('Lost most', (s) => who(s.turnovers))}
     </table></div>`;
   }
+  if (m.tracked.attack_chains) {
+    // One row per start: scores / attacks from it. "Start not logged" shows
+    // only when there are some, as a reminder to log turnovers won.
+    const starts = CHAIN_STARTS.filter((c) => c.id !== 'unknown' || tot.chains.rows.find((r) => r.id === 'unknown').attacks);
+    html += `<h3>${tdot('us')}${US} attacks by how they started <small class="muted">scores / attacks</small></h3><div class="scroll"><table class="stats-table">${head}
+      ${starts.map((c) => row(c.id === 'unknown' ? '<span class="warn">Start not logged</span>' : c.label, (s) => { const r = s.chains.rows.find((x) => x.id === c.id); return r.attacks ? cell(r.conversion) : '–'; })).join('')}
+    </table></div>`;
+  }
   if (m.tracked.opp_shots) {
     html += `<h3>${tdot('them')}${esc(them())} shooting</h3><div class="scroll"><table class="stats-table">${head}
       ${row('Scores / shots', (s) => cell(s.oppShots.all))}
@@ -1353,6 +1373,10 @@ function eventLine(ev, nums) {
   if (ev.type === 'sub') parts.push(`${playerText(ev.player)} on, ${playerText(ev.offPlayer)} off`);
   else if (ev.player) parts.push(playerText(ev.player));
   if (nums.get(ev.id)) parts.push(`attack ${nums.get(ev.id)}`);
+  if (ev.type === 'attack' && S.meta.tracked?.attack_chains) {
+    const st = attackStarts(S.log).get(ev.id); // ~100 events: cheap enough per row
+    if (st) parts.push(st === 'unknown' ? 'start not logged' : `from ${CHAIN_STARTS.find((c) => c.id === st).label.toLowerCase()}`);
+  }
   return `<button class="ev-row" data-edit="${ev.id}"><span>${esc(parts.join(' · '))}</span>${miss.length ? `<em class="warn">missing ${esc(miss.join(', '))}</em>` : ''}</button>`;
 }
 
@@ -1541,6 +1565,7 @@ function helpHtml() {
     <p>Yellow: noted. Black: ${CONFIG.SIN_BIN_MIN} min sin bin, the player is marked off. Red: off for the rest of the match. A 2nd yellow: log a red.</p>
     <h3>Clock</h3>
     <p>Nothing logs while the clock is stopped. Tap the time to nudge it to the referee's watch.</p>
+    ${S.meta?.tracked?.attack_chains ? `<h3>Attack chains</h3><p>An attack starts from the last ball ${US} won. Log each ${sw('score', 'T/O won')} <b>before</b> its attack, or it shows "start not logged".</p>` : ''}
     </div></div>
     <div class="row end"><button class="primary" data-close>Done</button></div>`;
 }
