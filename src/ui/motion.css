@@ -82,6 +82,17 @@ body:not(.live-on) #sheet.leaving::backdrop { animation: fadeOut .15s ease-in fo
 .hold-btn.holding, .hold-btn.confirmed { color: #fff !important; }
 .hold-btn.confirmed::before { transform: scaleX(1); }
 
+/* Live screen (JJ, 2026-12-16): tab and view switches get a tiny slide-fade
+   instead of a hard cut. Short (0.12-0.16 s), never blocks a tap. */
+#panelBody.tab-in { animation: tabIn .14s var(--ease-out); }
+@keyframes tabIn { from { opacity: .35; transform: translateX(var(--dx, 14px)); } }
+.fade-in { animation: quickFade .14s ease-out; }
+@keyframes quickFade { from { opacity: .4; } }
+.view-in { animation: viewIn .16s var(--ease-out); }
+@keyframes viewIn { from { opacity: .3; transform: translateY(6px); } }
+body.live-on #sheet[open] { animation: quickFade .12s ease-out; }
+body.live-on #sheet[open]::backdrop { animation: fadeIn .12s ease; }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0s !important; transition-duration: 0s !important; }
 }

@@ -1168,6 +1168,7 @@ function setView(view) {
   $('#statsView').hidden = !stats;
   $('#live').classList.toggle('stats-on', stats);
   document.querySelector('.live-main').hidden = stats;
+  replay(stats ? $('#statsView') : document.querySelector('.live-main'), 'view-in');
   $('#viewToggle').textContent = stats ? 'Back to logging' : 'Stats';
   $('#viewToggle').classList.toggle('on', stats);
   renderStatsView();
@@ -1722,7 +1723,17 @@ document.addEventListener('click', (e) => {
     lastLogTap = { key, at: now() };
   }
 
-  if (d.mode) { S.mode = d.mode; S.pending = blankPending(); render(); }
+  if (d.mode) {
+    // Tiny slide of the buttons panel so the switch isn't a hard cut (taps still work during it).
+    const order = tabs().map(([k]) => k);
+    const dir = order.indexOf(d.mode) >= order.indexOf(S.mode) ? 1 : -1;
+    const changed = d.mode !== S.mode;
+    S.mode = d.mode; S.pending = blankPending(); render();
+    if (changed) {
+      $('#panelBody').style.setProperty('--dx', `${dir * 14}px`);
+      replay($('#panelBody'), 'tab-in'); // the pitch just swaps (JJ: a fade there flashed)
+    }
+  }
   else if (d.subs !== undefined) { S.showSubs = !S.showSubs; render(); if (S.sheet) renderSheet(); }
   else if (d.subStart !== undefined) { S.subMode = { onId: null, blood: false }; render(); }
   else if (d.subOn) { S.subMode = { ...S.subMode, onId: d.subOn }; render(); }
