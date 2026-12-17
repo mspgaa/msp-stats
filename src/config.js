@@ -8,7 +8,8 @@ export const CONFIG = Object.freeze({
   // v3: card events; men_us, men_them (players on the pitch); unreliable ("not confident" flag)
   // v4: app_version column
   // v5: opp_shot events (opposition shots with x/y, no player); from_free set for them too
-  DATA_FORMAT_VERSION: 5,
+  // v6: turnover_how column (forced | error | free) for turnovers won
+  DATA_FORMAT_VERSION: 6,
 
   // The app's own version, shown on the menu and written into every match file.
   APP_VERSION: '1.1 alpha',
@@ -51,6 +52,10 @@ export const CONFIG = Object.freeze({
   UNDO_WINDOW_MS: 5000,
   // After Undo, how long the Redo button stays.
   REDO_WINDOW_MS: 8000,
+  // After a T/O won (attack chains on), how long the 3 "how" buttons stay.
+  TO_HOW_WINDOW_MS: 10000,
+  // Attack chains: the "who won the throw-in?" buttons stay for this much of each half.
+  THROW_IN_WINDOW_MS: 30000,
   // Two taps on the same logging button within this time log once.
   DOUBLE_TAP_MS: 700,
   // A shot spot further than this from the goal being attacked is in the wrong
@@ -81,6 +86,8 @@ export const CONFIG = Object.freeze({
     { id: 'opp_shots', label: 'Opposition shots + shot map', locked: false, default: true, available: true },
     { id: 'player_on_attacks', label: 'Player on every attack outcome', locked: false, default: true, available: true },
     { id: 'turnovers', label: 'Turnovers (won and lost)', locked: false, default: false, available: true },
+    // Worked out from kickouts + turnovers won, so it switches turnovers on too.
+    { id: 'attack_chains', label: 'Attack chains (how each attack started)', locked: false, default: false, available: true, needs: 'turnovers' },
   ]),
 });
 

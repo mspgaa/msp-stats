@@ -82,6 +82,17 @@ export const EVENT_TYPES = Object.freeze({
     },
   },
 
+  // Who won the throw-in at the start of a half (attack chains, JJ 2026-12-17).
+  // Optional tap when the clock starts; stamped at 0:00 of the half.
+  throw_in: {
+    label: 'Throw-in',
+    module: 'attack_chains',
+    outcomes: {
+      won: { label: 'Throw-in won', short: 'TI ✓' },
+      lost: { label: 'Throw-in lost', short: 'TI ✗' },
+    },
+  },
+
   opp_score: {
     label: 'Opposition score',
     module: 'score',
@@ -94,6 +105,17 @@ export const EVENT_TYPES = Object.freeze({
 });
 
 export const TEAMS = ['ours', 'theirs'];
+
+// How a turnover was won (attack chains trial, JJ 2026-12-17). Optional:
+// a T/O won logs straight away; the type is a skippable tap after it.
+// A T/O won = they had the ball and we got it (incl. their kick over the
+// sideline, or a free they gave away in possession). A foul on us while we
+// have the ball is NOT a turnover.
+export const TURNOVER_HOW = Object.freeze({
+  forced: { label: 'Tackle / block', short: 'Forced' },
+  error: { label: 'Their error', short: 'Error' },
+  free: { label: 'Free / sideline', short: 'Free/SL' },
+});
 
 export function outcomeDef(type, outcome) {
   return EVENT_TYPES[type]?.outcomes[outcome] ?? null;
@@ -160,6 +182,7 @@ export function createEvent(fields, ctx) {
     offPlayer: fields.offPlayer ?? null,
     offPlayerId: fields.offPlayerId ?? null,
     fromFree: !!fields.fromFree,
+    how: type === 'turnover' && TURNOVER_HOW[fields.how] ? fields.how : null, // turnover won only
     delta: type === 'opp_score' ? (fields.delta ?? 1) : null,
     deleted: false,
   };
@@ -187,7 +210,7 @@ export function missingDetails(ev, tracked = {}) {
 export function describe(ev, names = { us: 'Us', them: 'Opp' }) {
   const def = outcomeDef(ev.type, ev.outcome);
   if (ev.type === 'kickout') return `${ev.team === 'ours' ? names.us : names.them} KO: ${def.label.toLowerCase()}`;
-  if (ev.type === 'sub' || ev.type === 'turnover') return def.label;
+  if (ev.type === 'sub' || ev.type === 'turnover' || ev.type === 'throw_in') return def.label;
   if (ev.type === 'card') return `${ev.team === 'ours' ? names.us : names.them} ${def.label.toLowerCase()}`;
   if (ev.type === 'opp_score') return `${names.them} ${def.label.toLowerCase()} ${ev.delta > 0 ? '+' : '−'}`;
   if (ev.type === 'opp_shot') return `${names.them} ${def.label.toLowerCase()}${ev.fromFree ? ' (free)' : ''}`;

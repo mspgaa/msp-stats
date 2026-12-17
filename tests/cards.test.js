@@ -6,6 +6,7 @@ import { eventsToCsv, CSV_COLUMNS } from '../src/csv.js';
 import { createEvent, missingDetails } from '../src/events.js';
 import { deleteEvent } from '../src/log.js';
 import { makeLog } from './helpers.js';
+import { CONFIG } from '../src/config.js';
 
 const MIN = 60000;
 
@@ -61,7 +62,7 @@ test('menAt + CSV columns: men on the pitch for every event', () => {
   const lines = eventsToCsv(log).trim().split('\n');
   const col = (c) => CSV_COLUMNS.indexOf(c);
   assert.equal(lines[3].split(',')[col('men_them')], '14');
-  assert.equal(lines[3].split(',')[col('data_format_version')], '5');
+  assert.equal(lines[3].split(',')[col('data_format_version')], String(CONFIG.DATA_FORMAT_VERSION));
 });
 
 test('card needs a team; our card with no player is flagged at half time', () => {

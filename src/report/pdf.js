@@ -1,4 +1,5 @@
-// Draws the manager report: 4 landscape A4 pages (5 when their shots were tracked).
+// Draws the manager report: 4 landscape A4 pages, +1 when their shots were
+// tracked, +1 when attack chains were tracked.
 //   1 Kickouts   2 Shooting   3 Half by half   4 Turnovers and cards
 // All the numbers come from report-data.js; this file only draws.
 // jsPDF is passed in, so the app can load it lazily (it's ~350 KB).
@@ -6,8 +7,9 @@
 import { CONFIG, longStartM, matchConfig } from '../config.js';
 import { filterByHalf, activeEvents } from '../log.js';
 import { halfLabel, matchMinute, halfLengthMs, elapsedMs } from '../clock.js';
-import { formatScore, kickoutSummary } from '../stats/index.js';
+import { formatScore, kickoutSummary, chainSummary } from '../stats/index.js';
 import { outcomeDef } from '../events.js';
+import { ratio } from '../stats/util.js';
 import { buildReport, kickoutBattle, keptByDepth, shootingProfile, oppShootingProfile, momentum, turnoverReport, cardList, strengthSplit, matchEndMs } from './report-data.js';
 
 const PW = 297; // A4 landscape, mm
@@ -657,6 +659,58 @@ function pageDiscipline(k, R, scope, halves, meta, stage, cfg) {
   footer(k, R, `${tracked ? `Turnovers won ${T.total.won}, lost ${T.total.lost} (${signed(T.total.balance)})` : `Turnovers in attack ${T.total.inAttack}`}  ·  ${most}  ·  Cards ${R.us} ${cardText(tot.ours)}, ${R.them} ${cardText(tot.theirs)}`);
 }
 
+// ---------- attack chains (only when tracked) ----------
+// How each attack started -> how it ended. Conversion = scores / attacks.
+function pageChains(k, R, scope, halves) {
+  const { doc } = k;
+  const cols = [...halves, ...(halves.length > 1 ? ['all'] : [])];
+  const per = cols.map((h) => chainSummary(scope, h));
+  const tot = chainSummary(scope);
+  const shown = tot.rows.filter((r) => r.id !== 'unknown' || r.attacks);
+  const sum = (e) => tot.rows.reduce((n, r) => n + r[e], 0);
+
+  // Turnover-won starts split by how the ball was won (only types that happened).
+  const hows = tot.byHow.filter((h) => h.attacks);
+  const lines = shown.flatMap((r) => [{ ...r, key: 'rows' }, ...(r.id === 'turnover' ? hows.map((h) => ({ ...h, key: 'byHow', label: `   - ${h.label}` })) : [])]);
+  const rowH = lines.length > 7 ? 5.6 : 7.4;
+  let a = panel(k, M, 30, 185, 62, 'Scores / attacks, by how the attack started');
+  table(k, a, ['', ...cols.map((h) => (h === 'all' ? 'Total' : halfLabel(h)))],
+    lines.map((r) => [r.label, ...per.map((p) => ndp(p[r.key].find((x) => x.id === r.id).conversion))]),
+    { widths: [0.31, ...cols.map(() => 0.69 / cols.length)], rowH });
+
+  a = panel(k, M, 98, 185, 68, 'How they ended (whole report)');
+  table(k, a, ['Started from', 'Attacks', 'Scores', 'Missed shots', 'Turnovers', 'Conversion'],
+    [...lines.map((r) => [r.label, r.attacks, r.score, r.miss, r.turnover, pc(r.conversion)]),
+      ['All attacks', tot.attacks, ...['score', 'miss', 'turnover'].map(sum), pc(ratio(sum('score'), tot.attacks))]],
+    { widths: [0.3, 0.14, 0.14, 0.14, 0.14, 0.14], rowH, boldLast: true });
+
+  // Bars: one per start, length = attacks, split by how they ended.
+  a = panel(k, 199, 30, 88, 130, 'Attacks by start');
+  const max = Math.max(1, ...shown.map((r) => r.attacks));
+  const bw = a.w - 4;
+  shown.forEach((r, i) => {
+    const y = a.y + i * 21;
+    k.font(8, 'bold'); k.ink(r.id === 'unknown' ? MUTED : INK); k.text(r.label, a.x, y + 3);
+    k.font(8); k.ink(MUTED); k.text(`${r.attacks} att · ${pc(r.conversion)} scored`, a.x + a.w, y + 3, { align: 'right' });
+    let x = a.x;
+    for (const [n, c] of [[r.score, KEPT], [r.miss, LOST], [r.turnover, GREY]]) {
+      const w = (bw * n) / max;
+      if (w) { k.box(x, y + 5, w, 6, c); if (w > 5) { k.font(7, 'bold'); k.ink('#ffffff'); k.text(String(n), x + w / 2, y + 9.3, { align: 'center' }); } }
+      x += w;
+    }
+    if (!r.attacks) { k.draw(LINE); doc.setLineWidth(0.2); doc.line(a.x, y + 8, a.x + bw, y + 8); }
+  });
+  const ly = a.y + shown.length * 21 + 2;
+  [[KEPT, 'score'], [LOST, 'missed shot'], [GREY, 'turnover']].forEach(([c, l], i) => {
+    k.box(a.x + i * 26, ly, 3, 3, c); k.font(7); k.ink(MUTED); k.text(l, a.x + i * 26 + 4.5, ly + 2.6);
+  });
+
+  k.font(7.5); k.ink(MUTED);
+  doc.text(doc.splitTextToSize('Worked out from the log: an attack starts from the last time we won the ball before it (our kickout kept, their kickout won, a turnover won, or the throw-in at the start of a half). "Start not logged" means no ball won was logged before that attack, usually a turnover won that was missed. It is never guessed. Turnover types (tackle/block, their error, free/sideline) are an optional tap after a T/O won.', 185), M, 172);
+
+  footer(k, R, `Attack starts known for ${nd(tot.known)} attacks (${pc(tot.known)})${tot.known.pct != null && tot.known.pct < 80 ? '  ·  under 80%: treat the split with care' : ''}`);
+}
+
 // Build the whole document. Returns the jsPDF doc.
 // crest: optional PNG data URL of the club crest for the page header.
 export function makeReportPdf(JsPDF, meta, log, stage, cfgIn = CONFIG, crest = null) {
@@ -674,11 +728,13 @@ export function makeReportPdf(JsPDF, meta, log, stage, cfgIn = CONFIG, crest = n
   doc.setProperties({ title: `${R.title} - ${R.stage} report`, creator: 'MSP Stats' });
   const k = kit(doc);
   const opp = !!meta.tracked?.opp_shots;
-  R.pages = opp ? 5 : 4;
+  const chains = !!meta.tracked?.attack_chains;
+  R.pages = 4 + (opp ? 1 : 0) + (chains ? 1 : 0);
   let n = 1;
   header(k, R, n, 'Kickouts'); pageKickouts(k, R, scope, halves, cfg);
   doc.addPage(); header(k, R, ++n, 'Shooting'); pageShooting(k, R, scope, cfg);
   if (opp) { doc.addPage(); header(k, R, ++n, `${R.them} shooting`); pageOppShooting(k, R, scope, halves, cfg); }
+  if (chains) { doc.addPage(); header(k, R, ++n, 'Attack chains'); pageChains(k, R, scope, halves); }
   doc.addPage(); header(k, R, ++n, 'Half by half'); pageHalves(k, R, scope, halves, cfg);
   doc.addPage(); header(k, R, ++n, 'Turnovers and cards'); pageDiscipline(k, R, scope, halves, meta, stage, cfg);
   return doc;

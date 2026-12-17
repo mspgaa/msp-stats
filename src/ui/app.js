@@ -2,11 +2,11 @@
 // score, stats and maps are rebuilt from it on every render.
 
 import { CONFIG, matchConfig } from '../config.js';
-import { EVENT_TYPES, createEvent, describe, isShot, kickoutOutcome, kickoutWeWon, missingDetails, outcomeDef } from '../events.js';
+import { EVENT_TYPES, createEvent, describe, isShot, kickoutOutcome, kickoutWeWon, missingDetails, outcomeDef, TURNOVER_HOW } from '../events.js';
 import { appendEvent, activeEvents, attackNumbers, deleteEvent, lastActive, nextSeq, repeatKickout, sortEvents, updateEvent } from '../log.js';
 import { shotSpotFix } from '../pitch.js';
 import * as Clock from '../clock.js';
-import { matchSummary, formatScore, shotList, oppScore, lastScore, cardState, oppShotList, mirrored } from '../stats/index.js';
+import { matchSummary, formatScore, shotList, oppScore, lastScore, cardState, oppShotList, mirrored, CHAIN_STARTS, attackStarts } from '../stats/index.js';
 import { matchResult, seasonSummary } from '../stats/season.js';
 import { eventsToCsv, matchHeader } from '../csv.js';
 import { deleteMatch, loadEvents, loadListRecord, loadMatches, loadSquad, saveEvent, saveList, saveMatch, saveSquad } from '../db.js';
@@ -205,6 +205,16 @@ function showSetup(editing = null) {
       <input type="checkbox" data-module="${m.id}" ${isOn(m) ? 'checked' : ''} ${m.locked || !m.available ? 'disabled' : ''}>
       <span>${m.label}${m.locked ? ' <em>always on</em>' : ''}${m.available ? '' : ' <em>coming later</em>'}</span>
     </label>`).join('');
+  // Ticking attack chains ticks turnovers; unticking turnovers unticks chains.
+  $('#fModules').onchange = (e) => {
+    const id = e.target.dataset?.module;
+    if (!id) return;
+    for (const m of CONFIG.STAT_MODULES.filter((x) => x.needs)) {
+      const box = $(`[data-module="${m.id}"]`); const need = $(`[data-module="${m.needs}"]`);
+      if (id === m.id && box.checked) need.checked = true;
+      if (id === m.needs && !need.checked) box.checked = false;
+    }
+  };
   renderTeamPick();
   const [u1, u2] = editing?.colours?.us ?? S.lastColours ?? CONFIG.TEAM_COLOURS;
   const [t1, t2] = editing?.colours?.them ?? CONFIG.OPP_COLOURS;
@@ -429,6 +439,8 @@ $('#setupForm').addEventListener('submit', async (e) => {
     const box = $(`[data-module="${m.id}"]`);
     return [m.id, m.available && (m.locked || !!box?.checked)];
   }));
+  // A module that needs another (attack chains need turnovers) is off without it.
+  for (const m of CONFIG.STAT_MODULES) if (m.needs && !tracked[m.needs]) tracked[m.id] = false;
   const lineup = buildLineup(S.squad, S.picks);
   const problems = lineupProblems(lineup);
   if (problems.length) { banner(`Fix the team first: ${problems.join('. ')}`); return; }
@@ -692,12 +704,12 @@ function playerText(n) {
 }
 const playerIdFor = (n) => lineupEntry(S.meta?.lineup, n)?.playerId ?? null;
 
-function logEvent(fields) {
+function logEvent(fields, at = null) {
   const t = now();
   if (fields.player != null && fields.team !== 'theirs') fields = { ...fields, playerId: playerIdFor(fields.player) };
   const ev = createEvent(fields, {
     id: newId(), matchId: S.meta.id, seq: nextSeq(S.log), half: S.meta.clock.half,
-    timeMs: Clock.elapsedMs(S.meta.clock, t), now: t,
+    timeMs: at ?? Clock.elapsedMs(S.meta.clock, t), now: t,
   });
   S.log = appendEvent(S.log, ev);
   S.lastActivity = t;
@@ -1077,6 +1089,17 @@ function renderStatsView() {
       ${row('Lost most', (s) => who(s.turnovers))}
     </table></div>`;
   }
+  if (m.tracked.attack_chains) {
+    // One row per start: scores / attacks from it. "Start not logged" shows
+    // only when there are some, as a reminder to log turnovers won.
+    const starts = CHAIN_STARTS.filter((c) => c.id !== 'unknown' || tot.chains.rows.find((r) => r.id === 'unknown').attacks);
+    // Turnover-won attacks split by how the ball was won; "not tapped" only when there are some.
+    const howRows = tot.chains.byHow.filter((h) => h.id !== 'unset' || h.attacks);
+    html += `<h3>${tdot('us')}${US} attacks by how they started <small class="muted">scores / attacks</small></h3><div class="scroll"><table class="stats-table">${head}
+      ${starts.map((c) => row(c.id === 'unknown' ? '<span class="warn">Start not logged</span>' : c.label, (s) => { const r = s.chains.rows.find((x) => x.id === c.id); return r.attacks ? cell(r.conversion) : '–'; })
+        + (c.id === 'turnover' ? howRows.map((h) => row(`<span class="sub-row">${h.label}</span>`, (s) => { const r = s.chains.byHow.find((x) => x.id === h.id); return r.attacks ? cell(r.conversion) : '–'; })).join('') : '')).join('')}
+    </table></div>`;
+  }
   if (m.tracked.opp_shots) {
     html += `<h3>${tdot('them')}${esc(them())} shooting</h3><div class="scroll"><table class="stats-table">${head}
       ${row('Scores / shots', (s) => cell(s.oppShots.all))}
@@ -1269,7 +1292,8 @@ function lastLabel(ev) {
   const nm = (n) => { const p = lineupEntry(S.meta?.lineup, n); return p ? surnameInitial(p.name) : `#${n}`; };
   if (ev.type === 'sub') return { min, text: `${nm(ev.player)} on for ${nm(ev.offPlayer)}${ev.outcome === 'blood' ? ' (blood)' : ''}`, cls: 'neutral' };
   if (ev.type === 'card') return { min, text: `${def.label}: ${ev.team === 'ours' ? (ev.player != null ? nm(ev.player) : US) : `${them()}${ev.player != null ? ` #${ev.player}` : ''}`}`, cls: 'neutral' };
-  if (ev.type === 'turnover') return { min, text: `${ev.player != null ? nm(ev.player) : US} · ${def.label}`, cls: ev.outcome === 'won' ? 'score' : 'miss' };
+  if (ev.type === 'throw_in') return { min, text: ev.outcome === 'won' ? `Throw-in · ${US} won` : `Throw-in · ${them()} won`, cls: ev.outcome === 'won' ? 'score' : 'miss' };
+  if (ev.type === 'turnover') return { min, text: `${ev.player != null ? nm(ev.player) : US} · ${def.label}${ev.how ? ` (${TURNOVER_HOW[ev.how].label.toLowerCase()})` : ''}`, cls: ev.outcome === 'won' ? 'score' : 'miss' };
   return { min, text: shortLabel(ev), cls: 'neutral' };
 }
 
@@ -1303,6 +1327,22 @@ function renderStrip() {
   const ticks = [];
   for (let m = 0; m * 60000 <= len; m += step) ticks.push(`<span class="tk" style="left:${X(m * 60000)}"><b>${m}'</b></span>`);
   const nowMs = Clock.elapsedMs(c, t);
+  // Attack chains: right after a T/O won, three big skippable "how" buttons
+  // sit where the timeline is (no logging button moves, nothing waits on them).
+  const hw = S.howFor;
+  if (hw && last?.id === hw.id && last.type === 'turnover' && last.outcome === 'won' && !last.how && t - hw.at < CONFIG.TO_HOW_WINDOW_MS) {
+    el.innerHTML = `${box}<div class="to-how"><span class="q">How?<small>optional</small></span>${Object.entries(TURNOVER_HOW).map(([k, v]) => `<button data-to-how="${k}">${v.label}</button>`).join('')}<span class="run" style="--dur:${CONFIG.TO_HOW_WINDOW_MS}ms;--delay:${hw.at - t}ms"></span></div>`;
+    return;
+  }
+  // Attack chains: who won the throw-in. Only at the start of each half:
+  // gone after a tap, after anything else is logged, or after 30 s.
+  if (S.meta.tracked?.attack_chains && Clock.isRunning(c) && nowMs < CONFIG.THROW_IN_WINDOW_MS
+    && !activeEvents(S.log).some((ev) => ev.half === c.half)) { // gone once anything is logged this half
+    el.innerHTML = `${box}<div class="to-how"><span class="q">Throw-in<small>optional</small></span><button data-throw-in="won">${esc(US)} won</button><button class="them" data-throw-in="lost">${esc(themShort())} won</button><span></span><span class="run" style="--dur:${CONFIG.THROW_IN_WINDOW_MS}ms;--delay:${-nowMs}ms"></span></div>`;
+    clearTimeout(renderStrip.ti);
+    renderStrip.ti = setTimeout(renderStrip, CONFIG.THROW_IN_WINDOW_MS - nowMs + 50);
+    return;
+  }
   el.innerHTML = `${box}<div class="tl"><span class="lab us">${esc(US)}</span><span class="lab them">${esc(themShort())}</span>
     <div class="track"><span class="played" style="width:${X(nowMs)}"></span><span class="axis"></span>${ticks.join('')}${marks}<span class="now" style="left:${X(nowMs)}"></span></div></div>`;
 }
@@ -1353,6 +1393,10 @@ function eventLine(ev, nums) {
   if (ev.type === 'sub') parts.push(`${playerText(ev.player)} on, ${playerText(ev.offPlayer)} off`);
   else if (ev.player) parts.push(playerText(ev.player));
   if (nums.get(ev.id)) parts.push(`attack ${nums.get(ev.id)}`);
+  if (ev.type === 'attack' && S.meta.tracked?.attack_chains) {
+    const st = attackStarts(S.log).get(ev.id); // ~100 events: cheap enough per row
+    if (st) parts.push(st === 'unknown' ? 'start not logged' : `from ${CHAIN_STARTS.find((c) => c.id === st).label.toLowerCase()}`);
+  }
   return `<button class="ev-row" data-edit="${ev.id}"><span>${esc(parts.join(' · '))}</span>${miss.length ? `<em class="warn">missing ${esc(miss.join(', '))}</em>` : ''}</button>`;
 }
 
@@ -1391,7 +1435,10 @@ function renderSheetBody() {
       body = kickoutButtons('data-set-ko');
     } else if (ev.type === 'turnover') {
       body = `<div class="outs two">${Object.entries(o).map(([k, v]) => `<button class="out ${ev.outcome === k ? 'on' : ''}" data-set-to="${k}">${v.label}</button>`).join('')}</div>
+        ${ev.outcome === 'won' && S.meta.tracked?.attack_chains ? `<h3>How was it won? <small class="muted">optional</small></h3><div class="outs">${Object.entries(TURNOVER_HOW).map(([k, v]) => `<button class="out ${ev.how === k ? 'on' : ''}" data-set-how="${k}">${v.label}</button>`).join('')}</div>` : ''}
         <h3>Player</h3>${playerChips(ev.player, 'data-set-player')}`;
+    } else if (ev.type === 'throw_in') {
+      body = `<div class="outs two"><button class="out ${ev.outcome === 'won' ? 'on' : ''}" data-set-throw="won">${esc(US)} won</button><button class="out ${ev.outcome === 'lost' ? 'on' : ''}" data-set-throw="lost">${esc(them())} won</button></div>`;
     } else if (ev.type === 'card') {
       body = `${cardColourButtons(ev.outcome, 'data-set-card')}
         <h3>Player</h3>${ev.team === 'ours' ? playerChips(ev.player, 'data-set-player') : oppNumberChips(ev.player, 'data-set-player')}`;
@@ -1541,6 +1588,7 @@ function helpHtml() {
     <p>Yellow: noted. Black: ${CONFIG.SIN_BIN_MIN} min sin bin, the player is marked off. Red: off for the rest of the match. A 2nd yellow: log a red.</p>
     <h3>Clock</h3>
     <p>Nothing logs while the clock is stopped. Tap the time to nudge it to the referee's watch.</p>
+    ${S.meta?.tracked?.attack_chains ? `<h3>Attack chains</h3><p>An attack starts from the last ball ${US} won. Log each ${sw('score', 'T/O won')} <b>before</b> its attack, or it shows "start not logged".</p>` : ''}
     </div></div>
     <div class="row end"><button class="primary" data-close>Done</button></div>`;
 }
@@ -1749,7 +1797,11 @@ document.addEventListener('click', (e) => {
     closeSheet();
     logEvent({ type: 'card', team, outcome: colour, player, playerId: team === 'ours' ? undefined : null });
   }
-  else if (editing && d.setTo) patchEvent(editing.id, { outcome: d.setTo });
+  else if (editing && d.setTo) patchEvent(editing.id, { outcome: d.setTo, ...(d.setTo === 'won' ? {} : { how: null }) });
+  else if (editing && d.setHow) patchEvent(editing.id, { how: editing.how === d.setHow ? null : d.setHow });
+  else if (d.throwIn) logEvent({ type: 'throw_in', outcome: d.throwIn }, 0); // stamped 0:00 so it comes first
+  else if (editing && d.setThrow) patchEvent(editing.id, { outcome: d.setThrow });
+  else if (d.toHow) { const id = S.howFor?.id; S.howFor = null; if (id && byId(id)) patchEvent(id, { how: d.toHow }); }
   else if (editing && d.setCard) patchEvent(editing.id, { outcome: d.setCard });
   else if (d.fieldPlayer) {
     const n = Number(d.fieldPlayer);
@@ -1781,6 +1833,10 @@ document.addEventListener('click', (e) => {
     const p = S.pending;
     const ev = logEvent({ type: 'turnover', outcome: d.to, player: p.player });
     S.pending = blankPending();
+    if (d.to === 'won' && S.meta.tracked?.attack_chains) {
+      S.howFor = { id: ev.id, at: now() };
+      setTimeout(renderStrip, CONFIG.TO_HOW_WINDOW_MS + 50);
+    }
     render();
     if (p.player == null) openSheet({ kind: 'scorer', id: ev.id });
   } else if (d.ko) {
@@ -1826,7 +1882,7 @@ document.addEventListener('click', (e) => {
       banner(`${Clock.halfLabel(c.half)} time is up. New half? Pause and tap Next half first.`);
       setTimeout(() => banner(''), 6000);
     }
-    saveMeta(); renderClock();
+    saveMeta(); renderClock(); renderStrip();
   } else if (d.nudge) { S.meta = { ...S.meta, clock: Clock.nudge(S.meta.clock, Number(d.nudge), now()) }; saveMeta(); renderClock(); }
   else if (b.id === 'nextHalf') openSheet({ kind: 'half' });
   else if (b.id === 'clockAdjust') openSheet({ kind: 'clock' });

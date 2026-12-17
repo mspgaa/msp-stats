@@ -13,6 +13,7 @@ export const CSV_COLUMNS = [
   'data_format_version', 'app_version', 'match_id', 'event_id', 'logger_id', 'seq', 'half', 'match_time_s', 'match_minute',
   'event_type', 'outcome', 'team', 'player', 'player_id', 'player_name', 'player_off', 'player_off_id', 'x', 'y', 'attack_no', 'from_free',
   'ko_zone_depth', 'ko_zone_width', 'delta', 'deleted', 'edited', 'men_us', 'men_them', 'unreliable',
+  'turnover_how',
 ];
 
 function cell(v) {
@@ -40,6 +41,7 @@ export function eventsToCsv(log, cfg = CONFIG, lineup = [], played = {}, unrelia
       ev.type, ev.outcome, ev.team, ev.player, ev.playerId, names.get(ev.playerId) ?? null, ev.offPlayer, ev.offPlayerId, round1(ev.x), round1(ev.y),
       nums.get(ev.id) ?? null, ev.type === 'attack' || ev.type === 'opp_shot' ? (ev.fromFree ? 1 : 0) : null,
       zone?.depth, zone?.width, ev.delta, ev.deleted ? 1 : 0, ev.editedAt ? 1 : 0, men.us, men.them, eventUnreliable(ev, unreliable) ? 1 : 0,
+      ev.how ?? null,
     ].map(cell).join(',');
   });
   return [CSV_COLUMNS.join(','), ...rows].join('\n') + '\n';
