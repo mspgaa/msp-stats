@@ -12,7 +12,8 @@ import { cardState, menAt } from '../stats/cards.js';
 import { kickoutZone, distanceToGoal, beyondTwoPointArc } from '../pitch.js';
 import { halfLengthMs } from '../clock.js';
 import { ratio } from '../stats/util.js';
-import { isShot, isScore, oppScoreEntry } from '../events.js';
+import { isShot, isScore, oppScoreEntry, TURNOVER_HOW, TURNOVER_LOST_HOW } from '../events.js';
+import { howCounts, turnoversLost, turnoversWon } from '../stats/turnovers.js';
 
 // Scorers: "Murphy 1-02 (0-01f)" style, sorted by total.
 export function scorers(log, lineup = [], cfg = CONFIG) {
@@ -215,6 +216,16 @@ export function turnoverReport(log, halves, lineup = [], tracked = true) {
     .sort((a, b) => (a.player == null) - (b.player == null) || b.lost - a.lost || a.net - b.net || (a.player ?? 0) - (b.player ?? 0));
   const most = players.filter((r) => r.player != null && r.lost > 0)[0] ?? null;
   return { tracked, total: count('all'), halves: halves.map((h) => ({ half: h, ...count(h) })), players, mostLost: most };
+}
+
+// How the ball was lost (optional tap after a turnover): per half + total,
+// and how it was won (total). tapped = any type tapped at all (else no panel).
+export function turnoverHow(log, halves) {
+  const lost = (h) => howCounts(turnoversLost(filterByHalf(activeEvents(log), h)), TURNOVER_LOST_HOW);
+  const total = lost('all');
+  const won = howCounts(turnoversWon(log), TURNOVER_HOW);
+  const sum = (c) => Object.entries(c).reduce((n, [k, v]) => n + (k === 'unset' ? 0 : v), 0);
+  return { halves: halves.map((h) => ({ half: h, ...lost(h) })), total, won, tapped: sum(total) + sum(won) > 0 };
 }
 
 // End of the match so far, in match ms (for sin-bin and strength timing).

@@ -9,7 +9,9 @@ export const CONFIG = Object.freeze({
   // v4: app_version column
   // v5: opp_shot events (opposition shots with x/y, no player); from_free set for them too
   // v6: turnover_how column (forced | error | free) for turnovers won
-  DATA_FORMAT_VERSION: 6,
+  // v7: turnover_how also on turnovers lost (T/O lost + attack ended in a turnover):
+  //     free | sideline | error | forced
+  DATA_FORMAT_VERSION: 7,
 
   // The app's own version, shown on the menu and written into every match file.
   APP_VERSION: '1.1 alpha',
@@ -52,7 +54,7 @@ export const CONFIG = Object.freeze({
   UNDO_WINDOW_MS: 5000,
   // After Undo, how long the Redo button stays.
   REDO_WINDOW_MS: 8000,
-  // After a T/O won (attack chains on), how long the 3 "how" buttons stay.
+  // After any turnover (won or lost), how long the optional "how" buttons stay.
   TO_HOW_WINDOW_MS: 10000,
   // Attack chains: the "who won the throw-in?" buttons stay for this much of each half.
   THROW_IN_WINDOW_MS: 30000,

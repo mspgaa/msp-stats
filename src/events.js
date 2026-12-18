@@ -117,6 +117,27 @@ export const TURNOVER_HOW = Object.freeze({
   free: { label: 'Free / sideline', short: 'Free/SL' },
 });
 
+// How we LOST the ball (JJ 2026-12-18): same optional tap, after a T/O lost
+// (no attack) or an attack that ended in a turnover. Same field and CSV
+// column as above; 'sideline' only exists here.
+export const TURNOVER_LOST_HOW = Object.freeze({
+  free: { label: 'Free given away', short: 'Free' },
+  sideline: { label: 'Sideline', short: 'Sideline' },
+  error: { label: 'Own error', short: 'Error' },
+  forced: { label: 'Tackle / block', short: 'Tackle' },
+});
+
+// Which "how" options an event can take (null = none).
+export function howOptions(type, outcome) {
+  if (type === 'turnover') return outcome === 'won' ? TURNOVER_HOW : outcome === 'lost' ? TURNOVER_LOST_HOW : null;
+  if (type === 'attack' && outcome === 'turnover') return TURNOVER_LOST_HOW;
+  return null;
+}
+
+export function howLabel(ev) {
+  return (ev.how && howOptions(ev.type, ev.outcome)?.[ev.how]?.label) || null;
+}
+
 export function outcomeDef(type, outcome) {
   return EVENT_TYPES[type]?.outcomes[outcome] ?? null;
 }
@@ -182,7 +203,7 @@ export function createEvent(fields, ctx) {
     offPlayer: fields.offPlayer ?? null,
     offPlayerId: fields.offPlayerId ?? null,
     fromFree: !!fields.fromFree,
-    how: type === 'turnover' && TURNOVER_HOW[fields.how] ? fields.how : null, // turnover won only
+    how: howOptions(type, outcome)?.[fields.how] ? fields.how : null, // turnovers only (won or lost)
     delta: type === 'opp_score' ? (fields.delta ?? 1) : null,
     deleted: false,
   };
