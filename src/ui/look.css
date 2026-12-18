@@ -517,4 +517,7 @@ label.notes textarea { margin: 0; padding: 8px 10px; min-height: 0; resize: vert
 #strip .to-how button { background: var(--score); color: #fff; font-size: 16px; font-weight: 700; min-height: 0; height: 100%; }
 .strip .to-how .run { position: absolute; left: 0; right: 0; bottom: -4px; height: 3px; background: var(--ink); transform-origin: left; animation: run var(--dur) linear var(--delay) forwards; }
 .stats-table .sub-row { padding-left: 14px; color: var(--muted); font-weight: 500; }
+/* How we lost it: 4 buttons, lost colours (white, red edge). */
+#strip .to-how.lost { grid-template-columns: auto repeat(4, minmax(0, 1fr)); }
+#strip .to-how.lost button { background: #fff; color: var(--miss); border: 2px solid var(--miss); font-size: 15px; }
 #strip .to-how button.them { background: #fff; color: var(--miss); border: 2px solid var(--miss); }

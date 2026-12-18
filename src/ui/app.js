@@ -2,7 +2,7 @@
 // score, stats and maps are rebuilt from it on every render.
 
 import { CONFIG, matchConfig } from '../config.js';
-import { EVENT_TYPES, createEvent, describe, isShot, kickoutOutcome, kickoutWeWon, missingDetails, outcomeDef, TURNOVER_HOW } from '../events.js';
+import { EVENT_TYPES, createEvent, describe, isShot, kickoutOutcome, kickoutWeWon, missingDetails, outcomeDef, TURNOVER_HOW, TURNOVER_LOST_HOW, howOptions, howLabel } from '../events.js';
 import { appendEvent, activeEvents, attackNumbers, deleteEvent, lastActive, nextSeq, repeatKickout, sortEvents, updateEvent } from '../log.js';
 import { shotSpotFix } from '../pitch.js';
 import * as Clock from '../clock.js';
@@ -1083,10 +1083,15 @@ function renderStatsView() {
     </table></div>`;
   if (m.tracked.turnovers) {
     const who = (t) => (t.mostLost ? `${esc(playerText(t.mostLost.player))} (${t.mostLost.n})` : '–');
+    // How the ball was lost (optional tap): one row, same style as
+    // "Clean / break / out", only once some have been tapped. Not tapped = the rest.
+    const lostHowRows = tot.turnovers.lostHow.unset === tot.turnovers.lost ? ''
+      : row(`Lost: ${Object.values(TURNOVER_LOST_HOW).map((v) => v.short.toLowerCase()).join(' / ')}`, (s) => Object.keys(TURNOVER_LOST_HOW).map((k) => s.turnovers.lostHow[k]).join(' / '));
     html += `<h3>${tdot('us')}${US} turnovers</h3><div class="scroll"><table class="stats-table">${head}
       ${row('Won / lost', (s) => `${s.turnovers.won} / ${s.turnovers.lost}`)}
       ${row('Balance', (s) => (s.turnovers.balance > 0 ? `+${s.turnovers.balance}` : s.turnovers.balance))}
       ${row('Lost most', (s) => who(s.turnovers))}
+      ${lostHowRows}
     </table></div>`;
   }
   if (m.tracked.attack_chains) {
@@ -1284,7 +1289,7 @@ function lastLabel(ev) {
   const def = outcomeDef(ev.type, ev.outcome);
   if (ev.type === 'attack') {
     const who = ev.player != null ? (lineupEntry(S.meta?.lineup, ev.player) ? surnameInitial(lineupEntry(S.meta.lineup, ev.player).name) : `#${ev.player}`) : US;
-    return { min, text: `${who} · ${def.label}`, cls: def.score ? 'score' : def.shot ? 'miss' : 'neutral' };
+    return { min, text: `${who} · ${def.label}${howLabel(ev) ? ` (${howLabel(ev).toLowerCase()})` : ''}`, cls: def.score ? 'score' : def.shot ? 'miss' : 'neutral' };
   }
   if (ev.type === 'kickout') return { min, text: `${ev.team === 'ours' ? US : them()} kickout · ${kickoutWeWon(ev) ? `${US} won` : `${them()} won`}`, cls: kickoutWeWon(ev) ? 'score' : 'miss' };
   if (ev.type === 'opp_score') return { min, text: `${them()} ${def.label}${ev.delta > 0 ? '' : ' removed'}`, cls: 'neutral' };
@@ -1293,8 +1298,24 @@ function lastLabel(ev) {
   if (ev.type === 'sub') return { min, text: `${nm(ev.player)} on for ${nm(ev.offPlayer)}${ev.outcome === 'blood' ? ' (blood)' : ''}`, cls: 'neutral' };
   if (ev.type === 'card') return { min, text: `${def.label}: ${ev.team === 'ours' ? (ev.player != null ? nm(ev.player) : US) : `${them()}${ev.player != null ? ` #${ev.player}` : ''}`}`, cls: 'neutral' };
   if (ev.type === 'throw_in') return { min, text: ev.outcome === 'won' ? `Throw-in · ${US} won` : `Throw-in · ${them()} won`, cls: ev.outcome === 'won' ? 'score' : 'miss' };
-  if (ev.type === 'turnover') return { min, text: `${ev.player != null ? nm(ev.player) : US} · ${def.label}${ev.how ? ` (${TURNOVER_HOW[ev.how].label.toLowerCase()})` : ''}`, cls: ev.outcome === 'won' ? 'score' : 'miss' };
+  if (ev.type === 'turnover') return { min, text: `${ev.player != null ? nm(ev.player) : US} · ${def.label}${howLabel(ev) ? ` (${howLabel(ev).toLowerCase()})` : ''}`, cls: ev.outcome === 'won' ? 'score' : 'miss' };
   return { min, text: shortLabel(ev), cls: 'neutral' };
+}
+
+// Optional "how" for a turnover: show the buttons in the strip for a few seconds.
+function askHow(id) {
+  const ev = byId(id);
+  if (!ev || !howOptions(ev.type, ev.outcome)) return;
+  S.howFor = { id, at: now() };
+  renderStrip();
+  setTimeout(renderStrip, CONFIG.TO_HOW_WINDOW_MS + 50);
+}
+
+// "How" buttons in the edit sheet (tap again to clear).
+function howButtons(ev, title) {
+  const opts = howOptions(ev.type, ev.outcome);
+  if (!opts) return '';
+  return `<h3>${title} <small class="muted">optional</small></h3><div class="outs${Object.keys(opts).length > 3 ? ' four' : ''}">${Object.entries(opts).map(([k, v]) => `<button class="out ${ev.how === k ? 'on' : ''}" data-set-how="${k}">${v.label}</button>`).join('')}</div>`;
 }
 
 function renderStrip() {
@@ -1327,11 +1348,14 @@ function renderStrip() {
   const ticks = [];
   for (let m = 0; m * 60000 <= len; m += step) ticks.push(`<span class="tk" style="left:${X(m * 60000)}"><b>${m}'</b></span>`);
   const nowMs = Clock.elapsedMs(c, t);
-  // Attack chains: right after a T/O won, three big skippable "how" buttons
-  // sit where the timeline is (no logging button moves, nothing waits on them).
+  // Right after any turnover (won, lost, or an attack ending in one), big
+  // skippable "how" buttons sit where the timeline is (no logging button
+  // moves, nothing waits on them). Won: 3 buttons; lost: 4.
   const hw = S.howFor;
-  if (hw && last?.id === hw.id && last.type === 'turnover' && last.outcome === 'won' && !last.how && t - hw.at < CONFIG.TO_HOW_WINDOW_MS) {
-    el.innerHTML = `${box}<div class="to-how"><span class="q">How?<small>optional</small></span>${Object.entries(TURNOVER_HOW).map(([k, v]) => `<button data-to-how="${k}">${v.label}</button>`).join('')}<span class="run" style="--dur:${CONFIG.TO_HOW_WINDOW_MS}ms;--delay:${hw.at - t}ms"></span></div>`;
+  const opts = hw && last?.id === hw.id && !last.how ? howOptions(last.type, last.outcome) : null;
+  if (opts && t - hw.at < CONFIG.TO_HOW_WINDOW_MS) {
+    const lost = opts !== TURNOVER_HOW;
+    el.innerHTML = `${box}<div class="to-how${lost ? ' lost' : ''}"><span class="q">${lost ? 'How lost?' : 'How?'}<small>optional</small></span>${Object.entries(opts).map(([k, v]) => `<button data-to-how="${k}">${v.label}</button>`).join('')}<span class="run" style="--dur:${CONFIG.TO_HOW_WINDOW_MS}ms;--delay:${hw.at - t}ms"></span></div>`;
     return;
   }
   // Attack chains: who won the throw-in. Only at the start of each half:
@@ -1426,6 +1450,7 @@ function renderSheetBody() {
     let body = '';
     if (ev.type === 'attack') {
       body = `<div class="outs wrap">${Object.entries(o).map(([k, v]) => `<button class="out ${ev.outcome === k ? 'on' : ''}" data-set-outcome="${k}">${v.label}</button>`).join('')}</div>
+        ${ev.outcome === 'turnover' ? howButtons(ev, 'How was it lost?') : ''}
         <h3>Player</h3>${playerChips(ev.player, 'data-set-player')}
         <label class="toggle inline"><input type="checkbox" data-set-free ${ev.fromFree ? 'checked' : ''}><span>From a free</span></label>`;
     } else if (ev.type === 'opp_shot') {
@@ -1435,7 +1460,7 @@ function renderSheetBody() {
       body = kickoutButtons('data-set-ko');
     } else if (ev.type === 'turnover') {
       body = `<div class="outs two">${Object.entries(o).map(([k, v]) => `<button class="out ${ev.outcome === k ? 'on' : ''}" data-set-to="${k}">${v.label}</button>`).join('')}</div>
-        ${ev.outcome === 'won' && S.meta.tracked?.attack_chains ? `<h3>How was it won? <small class="muted">optional</small></h3><div class="outs">${Object.entries(TURNOVER_HOW).map(([k, v]) => `<button class="out ${ev.how === k ? 'on' : ''}" data-set-how="${k}">${v.label}</button>`).join('')}</div>` : ''}
+        ${howButtons(ev, ev.outcome === 'won' ? 'How was it won?' : 'How was it lost?')}
         <h3>Player</h3>${playerChips(ev.player, 'data-set-player')}`;
     } else if (ev.type === 'throw_in') {
       body = `<div class="outs two"><button class="out ${ev.outcome === 'won' ? 'on' : ''}" data-set-throw="won">${esc(US)} won</button><button class="out ${ev.outcome === 'lost' ? 'on' : ''}" data-set-throw="lost">${esc(them())} won</button></div>`;
@@ -1577,7 +1602,7 @@ function helpHtml() {
     <p>${sw('neutral', 'Turnover')} <b>grey</b>: our attack ended because we lost the ball. Ends the attack.</p>
     <p>${sw('score', 'T/O won')} <b>green</b>: we won the ball back from ${t} in open play (tackle, interception, loose ball). Not kickouts.</p>
     <p>${sw('miss', 'T/O lost')} <b>red</b>: we lost the ball <b>before</b> an attack started (inside our own ${CONFIG.ATTACK_START_LINE_M}). Never for a lost attack, or it counts twice.</p>
-    <p class="muted">Giving away a free in possession (over-carrying, charging) is a turnover. No idea who? Tap <b>Unsure</b>, not Cancel.</p>
+    <p class="muted">Giving away a free in possession (over-carrying, charging) is a turnover. No idea who? Tap <b>Unsure</b>, not Cancel. After the player, <b>How?</b> buttons show for ${CONFIG.TO_HOW_WINDOW_MS / 1000} s (optional): lost = free given away, sideline, own error, tackle / block.</p>
     </div><div>
     <h3>Kickouts</h3>
     <p>Tap where it landed, then who won it.</p>
@@ -1797,7 +1822,7 @@ document.addEventListener('click', (e) => {
     closeSheet();
     logEvent({ type: 'card', team, outcome: colour, player, playerId: team === 'ours' ? undefined : null });
   }
-  else if (editing && d.setTo) patchEvent(editing.id, { outcome: d.setTo, ...(d.setTo === 'won' ? {} : { how: null }) });
+  else if (editing && d.setTo) patchEvent(editing.id, { outcome: d.setTo }); // a "how" that no longer fits is dropped
   else if (editing && d.setHow) patchEvent(editing.id, { how: editing.how === d.setHow ? null : d.setHow });
   else if (d.throwIn) logEvent({ type: 'throw_in', outcome: d.throwIn }, 0); // stamped 0:00 so it comes first
   else if (editing && d.setThrow) patchEvent(editing.id, { outcome: d.setThrow });
@@ -1823,7 +1848,9 @@ document.addEventListener('click', (e) => {
     S.pending = blankPending();
     render();
     // A shot with no player picked: ask who took it (players on the pitch now).
-    if (p.player == null && (shot || S.meta.tracked?.player_on_attacks !== false)) openSheet({ kind: 'scorer', id: ev.id });
+    const ask = p.player == null && (shot || S.meta.tracked?.player_on_attacks !== false);
+    if (ask) openSheet({ kind: 'scorer', id: ev.id });
+    else if (d.attack === 'turnover') askHow(ev.id);
   } else if (d.oppshot) {
     const p = S.pending;
     logEvent({ type: 'opp_shot', outcome: d.oppshot, ...fixShotSpot(p, 'theirs'), fromFree: p.fromFree });
@@ -1833,12 +1860,9 @@ document.addEventListener('click', (e) => {
     const p = S.pending;
     const ev = logEvent({ type: 'turnover', outcome: d.to, player: p.player });
     S.pending = blankPending();
-    if (d.to === 'won' && S.meta.tracked?.attack_chains) {
-      S.howFor = { id: ev.id, at: now() };
-      setTimeout(renderStrip, CONFIG.TO_HOW_WINDOW_MS + 50);
-    }
     render();
-    if (p.player == null) openSheet({ kind: 'scorer', id: ev.id });
+    // Player first, then "how" (JJ): the how buttons wait for the player sheet.
+    if (p.player == null) openSheet({ kind: 'scorer', id: ev.id }); else askHow(ev.id);
   } else if (d.ko) {
     const [we, contest] = d.ko.split('-');
     const prev = repeatKickout(S.log, S.mode);
@@ -1930,8 +1954,8 @@ document.addEventListener('click', (e) => {
     const n = Number(d.scorer);
     const id = S.sheet.id;
     closeSheet();
-    if (byId(id)) patchEvent(id, { player: n, playerId: playerIdFor(n) });
-  } else if (d.scorerSkip !== undefined) { closeSheet();
+    if (byId(id)) { patchEvent(id, { player: n, playerId: playerIdFor(n) }); askHow(id); }
+  } else if (d.scorerSkip !== undefined) { const id = S.sheet?.kind === 'scorer' ? S.sheet.id : null; closeSheet(); if (id) askHow(id);
   } else if (d.scorerCancel !== undefined && S.sheet?.kind === 'scorer') { const id = S.sheet.id; closeSheet(); if (byId(id)) removeEvent(id);
   } else if (d.pickFile) { prepareFile(d.pickFile);
   } else if (d.saveFile !== undefined) { saveFile(); }

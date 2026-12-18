@@ -99,6 +99,7 @@ button.score-card { min-height: 0; }
 .outs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .outs.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .outs.one { grid-template-columns: 1fr; }
+.outs.four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .outs.wrap { grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); }
 .out { min-height: var(--tap); font-weight: 650; font-size: 16px; padding: 0 6px; }
 .out.score { background: var(--score); border-color: var(--score); color: #fff; }

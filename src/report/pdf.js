@@ -8,9 +8,9 @@ import { CONFIG, longStartM, matchConfig } from '../config.js';
 import { filterByHalf, activeEvents } from '../log.js';
 import { halfLabel, matchMinute, halfLengthMs, elapsedMs } from '../clock.js';
 import { formatScore, kickoutSummary, chainSummary } from '../stats/index.js';
-import { outcomeDef } from '../events.js';
+import { outcomeDef, TURNOVER_HOW, TURNOVER_LOST_HOW } from '../events.js';
 import { ratio } from '../stats/util.js';
-import { buildReport, kickoutBattle, keptByDepth, shootingProfile, oppShootingProfile, momentum, turnoverReport, cardList, strengthSplit, matchEndMs } from './report-data.js';
+import { buildReport, kickoutBattle, keptByDepth, shootingProfile, oppShootingProfile, momentum, turnoverReport, turnoverHow, cardList, strengthSplit, matchEndMs } from './report-data.js';
 
 const PW = 297; // A4 landscape, mm
 const PH = 210;
@@ -618,11 +618,16 @@ function pageDiscipline(k, R, scope, halves, meta, stage, cfg) {
     if (T.players.length > max) { k.font(7); k.ink(MUTED); k.text(`+${T.players.length - max} more`, a.x, y + 4); }
   }
 
+  // How the ball was lost (optional tap): squeezes in between cards and men
+  // on the pitch, only when some types were tapped.
+  const H = turnoverHow(scope, halves);
+  const maxCards = H.tapped ? 5 : 8;
+
   // Cards list
   const cards = cardList(scope, meta.lineup ?? [], played, cfg);
-  a = panel(k, 152, 30, 135, 70, 'Cards');
+  a = panel(k, 152, 30, 135, H.tapped ? 52 : 70, 'Cards');
   if (!cards.length) { k.font(9); k.ink(MUTED); k.text('No cards.', a.x, a.y + 4); }
-  const shown = cards.slice(0, 8);
+  const shown = cards.slice(0, maxCards);
   shown.forEach((c, i) => {
     const yy = a.y + i * 6.4;
     k.font(8, 'bold'); k.ink(INK); k.text(`${halfLabel(c.half).split(' ')[0]} ${matchMinute(c.timeMs)}'`, a.x, yy + 3.6);
@@ -640,11 +645,22 @@ function pageDiscipline(k, R, scope, halves, meta, stage, cfg) {
   const tot = R.total.cards;
   if (cards.length) {
     k.font(8, 'bold'); k.ink(INK);
-    k.text(`Total  ${R.us} ${cardText(tot.ours)}  ·  ${R.them} ${cardText(tot.theirs)}`, a.x, a.y + Math.min(cards.length, 8) * 6.4 + (cards.length > 8 ? 8 : 4));
+    k.text(`Total  ${R.us} ${cardText(tot.ours)}  ·  ${R.them} ${cardText(tot.theirs)}`, a.x, a.y + Math.min(cards.length, maxCards) * 6.4 + (cards.length > maxCards ? 8 : 4));
+  }
+
+  if (H.tapped) {
+    a = panel(k, 152, 84, 135, 50, `How ${R.us} lost the ball`);
+    const cols = halves.length > 1 ? [...H.halves, { half: 'all', ...H.total }] : H.halves;
+    const types = [...Object.entries(TURNOVER_LOST_HOW), ...(H.total.unset ? [['unset', { label: 'Not tapped' }]] : [])];
+    const y = table(k, a, ['', ...cols.map((c) => (c.half === 'all' ? 'Total' : halfLabel(c.half)))],
+      types.map(([id, t]) => [t.label, ...cols.map((c) => c[id])]), { widths: [0.4, ...cols.map(() => 0.6 / cols.length)], rowH: 5 });
+    const w = Object.entries(TURNOVER_HOW).map(([id, t]) => `${t.label.toLowerCase()} ${H.won[id]}`).join(', ');
+    k.font(7); k.ink(MUTED);
+    k.text(k.fit(`Won: ${w}${H.won.unset ? `, not tapped ${H.won.unset}` : ''}`, a.w), a.x, y + 4);
   }
 
   // Men on the pitch
-  a = panel(k, 152, 104, 135, 91, 'Score by men on the pitch');
+  a = H.tapped ? panel(k, 152, 138, 135, 57, 'Score by men on the pitch') : panel(k, 152, 104, 135, 91, 'Score by men on the pitch');
   // Clock as it stands now (it may still be running when the report is made).
   const clock = meta.clock ? { ...meta.clock, bankedMs: elapsedMs(meta.clock, Date.now()) } : { half: 1, bankedMs: 0, played };
   const end = stage === 'half' ? matchEndMs(scope, { half: 1, bankedMs: played[1] ?? (clock.half === 1 ? clock.bankedMs : 0), played }, cfg) : matchEndMs(scope, clock, cfg);
