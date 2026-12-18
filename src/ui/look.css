@@ -345,6 +345,8 @@ button:active { transform: none; }
 .stats-view h3:has(.tdot.them) { border-bottom: 3px solid; border-image: linear-gradient(90deg, var(--them1, #1f4fa8) 0 85%, var(--them2, #fff) 85%) 1; }
 .stats-view h3 .tdot { display: none; }
 .stats-view .mini-pitch { max-width: 520px; margin: 0 auto; }
+.stats-view .ko-map:not([hidden]) { display: flex; align-items: center; box-sizing: content-box; }
+.stats-view .ko-map .pitch { width: 100%; }
 
 /* ---- Calmer stats page (JJ, 2026-12-09: "a bit busy with all colour") ---- */
 .sbar { background: var(--fill); height: 4px; }

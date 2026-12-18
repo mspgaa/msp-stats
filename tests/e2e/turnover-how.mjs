@@ -59,6 +59,12 @@ const line = (label) => st.split('\n').find((l) => l.startsWith(label))?.replace
 check('stats: lost free / sideline / error / tackle', line('Lost: free / sideline / error / tackle')?.endsWith('1 / 1 / 0 / 1'), true);
 check('stats view does not scroll', await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight), true);
 await page.screenshot({ path: '/tmp/to-how-stats.png' });
+// Map switcher (JJ 2026-12-18): our shots by default, then each tracked map.
+check('map buttons', await page.locator('[data-stats-map]').allInnerTexts(), ['MSP shots', 'MSP KOs', 'ABK KOs']);
+await click(page, '[data-stats-map="ko-them"]');
+check('kickout map shows', [await page.locator('#statsKoPitch').isVisible(), await page.locator('#statsPitch').isVisible()], [true, false]);
+check('stats view still fits', await page.evaluate(() => { const v = document.querySelector('#statsView'); return v.scrollHeight <= v.clientHeight + 1; }), true);
+await click(page, '[data-stats-map="shots-us"]');
 await click(page, '#viewToggle');
 
 await click(page, '#openExport');

@@ -58,13 +58,8 @@ await at(11); await shot(10, 'point', 30, 110);    // their KO won -> point
 await click(page, '#viewToggle'); await page.waitForTimeout(300);
 const st = await page.locator('#statsTables').innerText();
 const line = (label) => st.split('\n').find((l) => l.startsWith(label))?.replace(/\s+/g, ' ');
-check('their KO won 2/2', line('Their kickout won')?.includes('2/2'), true);
-check('our KO kept 1/1', line('Our kickout kept')?.includes('1/1'), true);
-check('turnover won 1/2', line('Turnover won')?.includes('1/2'), true);
-check('tackle / block 0/1', line('Tackle / block')?.includes('0/1'), true);
-check('type not tapped 1/1', line('Type not tapped')?.includes('1/1'), true);
-check('throw-in 0/1', line('Throw-in')?.includes('0/1'), true);
-check('start not logged 1/1', line('Start not logged')?.includes('1/1'), true);
+// Chains are left off the match-day stats screen (JJ 2026-12-18): PDF only.
+check('no chains table on the stats screen', st.includes('how they started') || !!line('Their kickout won'), false);
 check('stats view does not scroll', await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight), true);
 await page.screenshot({ path: '/tmp/chains-stats.png' });
 await click(page, '#viewToggle');

@@ -39,7 +39,7 @@ const S = {
   mode: 'attack', // 'attack' | 'ours' | 'theirs'
   pending: blankPending(),
   filters: { half: 'all', source: 'all', player: 'all' },
-  statsMap: 'us', // stats screen shot map: 'us' or 'them'
+  statsMap: 'shots-us', // stats screen map: shots-us / shots-them / ko-us / ko-them
   showSubs: false,
   moving: null, // id of an event being re-placed on the pitch
   recent: [], // [{ id, at }]
@@ -1054,6 +1054,7 @@ function fitNames(root) {
 
 // ---------- second screen: quick stats ----------
 let statsPitch;
+let statsKoPitch;
 function statsHalves() {
   const used = new Set(activeEvents(S.log).map((e) => e.half));
   return [1, 2, 3, 4].filter((h) => h <= 2 || used.has(h));
@@ -1094,17 +1095,8 @@ function renderStatsView() {
       ${lostHowRows}
     </table></div>`;
   }
-  if (m.tracked.attack_chains) {
-    // One row per start: scores / attacks from it. "Start not logged" shows
-    // only when there are some, as a reminder to log turnovers won.
-    const starts = CHAIN_STARTS.filter((c) => c.id !== 'unknown' || tot.chains.rows.find((r) => r.id === 'unknown').attacks);
-    // Turnover-won attacks split by how the ball was won; "not tapped" only when there are some.
-    const howRows = tot.chains.byHow.filter((h) => h.id !== 'unset' || h.attacks);
-    html += `<h3>${tdot('us')}${US} attacks by how they started <small class="muted">scores / attacks</small></h3><div class="scroll"><table class="stats-table">${head}
-      ${starts.map((c) => row(c.id === 'unknown' ? '<span class="warn">Start not logged</span>' : c.label, (s) => { const r = s.chains.rows.find((x) => x.id === c.id); return r.attacks ? cell(r.conversion) : '–'; })
-        + (c.id === 'turnover' ? howRows.map((h) => row(`<span class="sub-row">${h.label}</span>`, (s) => { const r = s.chains.byHow.find((x) => x.id === h.id); return r.attacks ? cell(r.conversion) : '–'; })).join('') : '')).join('')}
-    </table></div>`;
-  }
+  // Attack chains (how attacks started) are left off the match-day stats
+  // screen (JJ 2026-12-18: too busy); they stay on the PDF page.
   if (m.tracked.opp_shots) {
     html += `<h3>${tdot('them')}${esc(them())} shooting</h3><div class="scroll"><table class="stats-table">${head}
       ${row('Scores / shots', (s) => cell(s.oppShots.all))}
@@ -1145,13 +1137,35 @@ function renderStatsView() {
   const tlRows = ['scores', ...(m.tracked.kickouts_ours || m.tracked.kickouts_theirs ? ['kickouts'] : []), ...(m.tracked.turnovers ? ['turnovers'] : [])];
   $('#statsTimeline').innerHTML = timelineSvg(timelineMarks(S.log, played, MC()), timelineHalves(S.log, m.clock.half, played, MC()), { rows: tlRows, names: names() });
   if (!statsPitch) statsPitch = createPitch($('#statsPitch'), { onTap: () => {}, half: true });
-  // Shot map: ours, or theirs turned round so their target goal is at the top too.
-  const mapThem = m.tracked.opp_shots && S.statsMap === 'them';
-  $('#statsMapHead').innerHTML = m.tracked.opp_shots
-    ? `Shot map <span class="seg small-seg"><button data-stats-map="us" class="${mapThem ? '' : 'on'}">${tdot('us')}${US}</button><button data-stats-map="them" class="${mapThem ? 'on' : ''}">${tdot('them')}${esc(themShort())}</button></span>`
+  if (!statsKoPitch) statsKoPitch = createPitch($('#statsKoPitch'), { onTap: () => {} });
+  // One map at a time, flick between them (JJ 2026-12-18): shots MSP / opp,
+  // kickouts MSP / opp. Only the ones tracked this match. Default: our shots.
+  const maps = [
+    ['shots-us', `${US} shots`, true],
+    ['shots-them', `${esc(themShort())} shots`, m.tracked.opp_shots],
+    ['ko-us', `${US} KOs`, m.tracked.kickouts_ours],
+    ['ko-them', `${esc(themShort())} KOs`, m.tracked.kickouts_theirs],
+  ].filter((x) => x[2]);
+  if (!maps.some((x) => x[0] === S.statsMap)) S.statsMap = 'shots-us';
+  const map = S.statsMap;
+  $('#statsMapHead').innerHTML = maps.length > 1
+    ? `Map <span class="seg small-seg map-seg">${maps.map(([id, label]) => `<button data-stats-map="${id}" class="${id === map ? 'on' : ''}">${label}</button>`).join('')}</span>`
     : 'Shot map';
-  const mapShots = mapThem ? oppShotList(S.log).map((ev) => mirrored(ev)) : shotList(S.log);
-  statsPitch.render({ dir: 'right', mode: 'attack', shots: mapShots, kickouts: [], koTeam: 'ours', koZones: {}, pending: null });
+  const isKo = map.startsWith('ko-');
+  $('#statsPitch').hidden = isKo;
+  $('#statsKoPitch').hidden = !isKo;
+  // Same box as the shot map, so switching never moves or rescales the column.
+  const vb = $('#statsPitch svg').viewBox.baseVal;
+  $('#statsKoPitch').style.aspectRatio = `${vb.width} / ${vb.height}`;
+  if (isKo) {
+    const team = map === 'ko-us' ? 'ours' : 'theirs';
+    const k = total[team === 'ours' ? 'kickoutsOurs' : 'kickoutsTheirs'];
+    statsKoPitch.render({ dir: 'right', mode: 'kickout', shots: [], kickouts: activeEvents(S.log).filter((e) => e.type === 'kickout' && e.team === team), koTeam: team, koZones: k?.zones ?? {}, pending: null }); // dots only: zone counts are in the tables below
+  } else {
+    // Theirs turned round so their target goal is at the top too.
+    const mapShots = map === 'shots-them' ? oppShotList(S.log).map((ev) => mirrored(ev)) : shotList(S.log);
+    statsPitch.render({ dir: 'right', mode: 'attack', shots: mapShots, kickouts: [], koTeam: 'ours', koZones: {}, pending: null });
+  }
   fitStats();
   // Again once the shot map and fonts have settled (iPad can lay out late).
   requestAnimationFrame(() => fitStats());

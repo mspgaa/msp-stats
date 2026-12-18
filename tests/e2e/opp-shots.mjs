@@ -47,7 +47,7 @@ await click(page, '#sheet [data-close]');
 await click(page, '#viewToggle'); await page.waitForTimeout(300);
 const st = await page.locator('#statsTables').innerText();
 check('stats: their shooting table', /shooting/i.test(st) && st.includes('3/6'), true);
-await click(page, '[data-stats-map="them"]'); await page.waitForTimeout(200);
+await click(page, '[data-stats-map="shots-them"]'); await page.waitForTimeout(200);
 check('stats map: their 5 spotted shots', await page.locator('#statsPitch .shot-score, #statsPitch .shot-miss').count(), 5);
 const scroll = await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight);
 check('stats view does not scroll', scroll, true);
