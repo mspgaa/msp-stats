@@ -12,7 +12,7 @@ import { cardState, menAt } from '../stats/cards.js';
 import { kickoutZone, distanceToGoal, beyondTwoPointArc } from '../pitch.js';
 import { halfLengthMs } from '../clock.js';
 import { ratio } from '../stats/util.js';
-import { isShot, isScore, oppScoreEntry, TURNOVER_HOW, TURNOVER_LOST_HOW } from '../events.js';
+import { isShot, isScore, oppScoreEntry, kickoutWeWon, TURNOVER_HOW, TURNOVER_LOST_HOW } from '../events.js';
 import { howCounts, turnoversLost, turnoversWon } from '../stats/turnovers.js';
 
 // Scorers: "Murphy 1-02 (0-01f)" style, sorted by total.
@@ -226,6 +226,15 @@ export function turnoverHow(log, halves) {
   const won = howCounts(turnoversWon(log), TURNOVER_HOW);
   const sum = (c) => Object.entries(c).reduce((n, [k, v]) => n + (k === 'unset' ? 0 : v), 0);
   return { halves: halves.map((h) => ({ half: h, ...lost(h) })), total, won, tapped: sum(total) + sum(won) > 0 };
+}
+
+// Half-time page (JJ 2026-12-18): one page, "where are we doing badly?".
+// Kickouts per team from OUR point of view: who won each one, clean or break.
+export function kickoutWho(log, team) {
+  const kos = activeEvents(log).filter((e) => e.type === 'kickout' && e.team === team);
+  const c = (won, contest) => kos.filter((e) => kickoutWeWon(e) === won && outcomeDef('kickout', e.outcome).contest === contest).length;
+  const usWon = kos.filter(kickoutWeWon).length;
+  return { taken: kos.length, usWon: ratio(usWon, kos.length), usClean: c(true, 'clean'), usBreak: c(true, 'break'), themClean: c(false, 'clean'), themBreak: c(false, 'break'), out: kos.filter((e) => outcomeDef('kickout', e.outcome).contest === 'out').length };
 }
 
 // End of the match so far, in match ms (for sin-bin and strength timing).

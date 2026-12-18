@@ -56,10 +56,17 @@ await click(page, '#viewToggle');
 // Export: Back button + PDF + data
 await click(page, '#openExport');
 check('export has a Back button', await page.locator('#sheet .sheet-head [data-close]').innerText(), '‹ Back to match');
+// Half time = one page (JJ 2026-12-18): both shot maps + their frees.
 await click(page, '[data-pick-file="half"]'); await page.waitForSelector('[data-save-file]');
+const [dh] = await Promise.all([page.waitForEvent('download'), click(page, '[data-save-file]')]);
+await dh.saveAs('/tmp/opp-ht.pdf');
+const ht = execSync('pdftotext -layout /tmp/opp-ht.pdf -').toString().replace(/ +/g, ' ');
+check('HT PDF is one page', execSync('pdfinfo /tmp/opp-ht.pdf').toString().match(/Pages:\s+(\d+)/)[1], '1');
+check('HT PDF both shot maps', /MSP SHOTS/.test(ht) && /SHOTS \(AT OUR GOAL\)/.test(ht) && /KICKOUTS: WHO WON THEM/.test(ht) && /HOW MSP LOST THE BALL/.test(ht), true);
+await click(page, '[data-pick-file="full"]'); await page.waitForSelector('[data-save-file]');
 const [dl] = await Promise.all([page.waitForEvent('download'), click(page, '[data-save-file]')]);
-await dl.saveAs('/tmp/opp-ht.pdf');
-const txt = execSync('pdftotext -layout /tmp/opp-ht.pdf -').toString().replace(/ +/g, ' ');
+await dl.saveAs('/tmp/opp-ft.pdf');
+const txt = execSync('pdftotext -layout /tmp/opp-ft.pdf -').toString().replace(/ +/g, ' ');
 check('PDF has 5 pages', /page 5 of 5/.test(txt), true);
 check('PDF their shooting page', /page 3 of 5: .+ shooting/.test(txt) && /SCORES FROM SHOTS/.test(txt) && /SHOT MAP \(SHOOTING AT OUR GOAL\)/.test(txt) && /3\/6/.test(txt), true);
 check('PDF half-by-half row', / shots \(scored\) 6 \(3\)/.test(txt), true);

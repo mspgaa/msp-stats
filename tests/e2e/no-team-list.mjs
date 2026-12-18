@@ -25,7 +25,14 @@ await page.screenshot({ path: '/tmp/simb-half.png' });
 await click(page, '[data-pick-file="half"]'); await page.waitForSelector('[data-save-file]');
 const [dl] = await Promise.all([page.waitForEvent('download'), click(page, '[data-save-file]')]);
 await dl.saveAs('/tmp/simb-ht.pdf');
-const txt = execSync('pdftotext -layout /tmp/simb-ht.pdf -').toString().replace(/ +/g, ' ');
+const ht = execSync('pdftotext -layout /tmp/simb-ht.pdf -').toString().replace(/ +/g, ' ');
+check('HT PDF: one page, kickouts not tracked, lost in attack', /Where we stand/.test(ht) && ht.includes('not tracked this match') && /TURNOVERS LOST IN ATTACK/.test(ht), true);
+// The full report (pages 1-4) at this point.
+await click(page, '#sheet [data-close]'); await click(page, '#openExport');
+await click(page, '[data-pick-file="full"]'); await page.waitForSelector('[data-save-file]');
+const [df] = await Promise.all([page.waitForEvent('download'), click(page, '[data-save-file]')]);
+await df.saveAs('/tmp/simb-ft.pdf');
+const txt = execSync('pdftotext -layout /tmp/simb-ft.pdf -').toString().replace(/ +/g, ' ');
 check('PDF says kickouts not tracked', txt.includes("weren't tracked this match"), true);
 check('PDF turnovers not tracked shows lost in attack', /LOST IN ATTACK/.test(txt) && txt.includes('Turnovers in attack 1'), true);
 check('PDF 14 v 15 from a sin bin into half time', /14 v 15 10 min/.test(txt), true);

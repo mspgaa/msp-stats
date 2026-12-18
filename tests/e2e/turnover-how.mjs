@@ -68,6 +68,11 @@ await click(page, '[data-stats-map="shots-us"]');
 await click(page, '#viewToggle');
 
 await click(page, '#openExport');
+await click(page, '[data-pick-file="half"]'); await page.waitForSelector('[data-save-file]');
+const [dh] = await Promise.all([page.waitForEvent('download'), click(page, '[data-save-file]')]);
+await dh.saveAs('/tmp/to-how-ht.pdf');
+const ht = execSync('pdftotext -layout /tmp/to-how-ht.pdf -').toString().replace(/ +/g, ' ');
+check('HT PDF: frees given away tile + how lost bars', /FREES GIVEN AWAY/.test(ht) && /Sideline 1/.test(ht) && /Tackle \/ block 1/.test(ht) && /Not tapped 1/.test(ht), true);
 await click(page, '[data-pick-file="full"]'); await page.waitForSelector('[data-save-file]');
 const [dl] = await Promise.all([page.waitForEvent('download'), click(page, '[data-save-file]')]);
 await dl.saveAs('/tmp/to-how-ft.pdf');
