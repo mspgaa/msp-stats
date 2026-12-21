@@ -12,7 +12,8 @@ import { cardState, menAt } from '../stats/cards.js';
 import { kickoutZone, distanceToGoal, beyondTwoPointArc } from '../pitch.js';
 import { halfLengthMs } from '../clock.js';
 import { ratio } from '../stats/util.js';
-import { isShot, isScore, oppScoreEntry } from '../events.js';
+import { isShot, isScore, oppScoreEntry, kickoutWeWon, TURNOVER_HOW, TURNOVER_LOST_HOW } from '../events.js';
+import { howCounts, turnoversLost, turnoversWon } from '../stats/turnovers.js';
 
 // Scorers: "Murphy 1-02 (0-01f)" style, sorted by total.
 export function scorers(log, lineup = [], cfg = CONFIG) {
@@ -215,6 +216,25 @@ export function turnoverReport(log, halves, lineup = [], tracked = true) {
     .sort((a, b) => (a.player == null) - (b.player == null) || b.lost - a.lost || a.net - b.net || (a.player ?? 0) - (b.player ?? 0));
   const most = players.filter((r) => r.player != null && r.lost > 0)[0] ?? null;
   return { tracked, total: count('all'), halves: halves.map((h) => ({ half: h, ...count(h) })), players, mostLost: most };
+}
+
+// How the ball was lost (optional tap after a turnover): per half + total,
+// and how it was won (total). tapped = any type tapped at all (else no panel).
+export function turnoverHow(log, halves) {
+  const lost = (h) => howCounts(turnoversLost(filterByHalf(activeEvents(log), h)), TURNOVER_LOST_HOW);
+  const total = lost('all');
+  const won = howCounts(turnoversWon(log), TURNOVER_HOW);
+  const sum = (c) => Object.entries(c).reduce((n, [k, v]) => n + (k === 'unset' ? 0 : v), 0);
+  return { halves: halves.map((h) => ({ half: h, ...lost(h) })), total, won, tapped: sum(total) + sum(won) > 0 };
+}
+
+// Half-time page (JJ 2026-12-18): one page, "where are we doing badly?".
+// Kickouts per team from OUR point of view: who won each one, clean or break.
+export function kickoutWho(log, team) {
+  const kos = activeEvents(log).filter((e) => e.type === 'kickout' && e.team === team);
+  const c = (won, contest) => kos.filter((e) => kickoutWeWon(e) === won && outcomeDef('kickout', e.outcome).contest === contest).length;
+  const usWon = kos.filter(kickoutWeWon).length;
+  return { taken: kos.length, usWon: ratio(usWon, kos.length), usClean: c(true, 'clean'), usBreak: c(true, 'break'), themClean: c(false, 'clean'), themBreak: c(false, 'break'), out: kos.filter((e) => outcomeDef('kickout', e.outcome).contest === 'out').length };
 }
 
 // End of the match so far, in match ms (for sin-bin and strength timing).

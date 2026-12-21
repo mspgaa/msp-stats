@@ -2,12 +2,20 @@
 // These functions never change the log in place: they return a new one.
 // Deleting is a soft delete (deleted: true) so nothing is ever truly lost.
 
+import { howOptions } from './events.js';
+
 export function appendEvent(log, ev) {
   return [...log, ev];
 }
 
 export function updateEvent(log, id, patch, now) {
-  return log.map((ev) => (ev.id === id ? { ...ev, ...patch, editedAt: now } : ev));
+  return log.map((ev) => {
+    if (ev.id !== id) return ev;
+    const next = { ...ev, ...patch, editedAt: now };
+    // A turnover "how" only stays if it still fits (e.g. outcome changed won -> lost).
+    if (next.how && !howOptions(next.type, next.outcome)?.[next.how]) next.how = null;
+    return next;
+  });
 }
 
 export function deleteEvent(log, id, now) {

@@ -99,7 +99,7 @@ test('timeline, momentum, last score and men-on-pitch see their shot scores', ()
   assert.equal(strengthSplit(log, {}, 70 * 60000).reduce((t, r) => t + r.them, 0), 6);
 });
 
-test('CSV: opp_shot rows carry x/y and from_free; format version 6 (5 + turnover_how)', () => {
+test('CSV: opp_shot rows carry x/y and from_free; format version 7 (turnover_how on lost too)', () => {
   const { log } = sample();
   const lines = eventsToCsv(log).trim().split('\n');
   const col = (c) => CSV_COLUMNS.indexOf(c);
@@ -108,7 +108,7 @@ test('CSV: opp_shot rows carry x/y and from_free; format version 6 (5 + turnover
   assert.equal(r[col('team')], 'theirs');
   assert.equal(r[col('from_free')], '1');
   assert.equal(r[col('y')], '42');
-  assert.equal(r[col('data_format_version')], '6');
+  assert.equal(r[col('data_format_version')], '7');
 });
 
 test('describe and flags', () => {
