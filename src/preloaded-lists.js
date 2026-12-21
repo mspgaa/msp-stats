@@ -10,6 +10,6 @@ export const PRELOADED_LISTS = {
 // Names added after a device was first set up. Each is added once per device
 // (remembered in the 'seeds' record), so removing one in the app sticks.
 export const LATER_SEEDS = {
-  opposition: [],
-  venue: ['Mick Neville Park'], // JJ, 2026-12-09
+  opposition: ['Cappagh-Rathkeale'], // JJ, 2026-12-21
+  venue: ['Mick Neville Park', 'Gaelic Grounds'], // JJ, 2026-12-09; Gaelic Grounds 2026-12-21
 };
