@@ -80,12 +80,12 @@ await click(page, '[data-pick-file="half"]'); await page.waitForSelector('[data-
 const [dh] = await Promise.all([page.waitForEvent('download'), click(page, '[data-save-file]')]);
 await dh.saveAs('/tmp/to-how-ht.pdf');
 const ht = execSync('pdftotext -layout /tmp/to-how-ht.pdf -').toString().replace(/ +/g, ' ');
-check('HT PDF: frees given away tile + how lost bars', /FREES GIVEN AWAY/.test(ht) && /Sideline 1/.test(ht) && /Contact \/ tackle 1/.test(ht) && /Not tapped 1/.test(ht), true);
+check('HT PDF: frees given away tile + how lost bars', /FREES GIVEN AWAY/.test(ht) && /Sideline 1/.test(ht) && /Contact \/ tackle 1/.test(ht) && /Not recorded 1/.test(ht), true);
 await click(page, '[data-pick-file="full"]'); await page.waitForSelector('[data-save-file]');
 const [dl] = await Promise.all([page.waitForEvent('download'), click(page, '[data-save-file]')]);
 await dl.saveAs('/tmp/to-how-ft.pdf');
 const txt = execSync('pdftotext -layout /tmp/to-how-ft.pdf -').toString().replace(/ +/g, ' ');
-check('PDF: how lost panel', /HOW MSP LOST THE BALL/.test(txt) && /Sideline 1 0 1/.test(txt) && /Contact \/ tackle 1 0 1/.test(txt) && /Not tapped 1 0 1/.test(txt), true);
+check('PDF: how lost panel', /HOW MSP LOST THE BALL/.test(txt) && /Sideline 1 0 1/.test(txt) && /Contact \/ tackle 1 0 1/.test(txt) && /Not recorded 1 0 1/.test(txt), true);
 check('PDF: how won line', /Won: tackle \/ block 1, their error 1, free \/ sideline 0/.test(txt), true);
 const errs = errors.filter((e) => !e.includes('Offline copy not installed'));
 console.log(errs);

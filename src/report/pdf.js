@@ -652,12 +652,12 @@ function pageDiscipline(k, R, scope, halves, meta, stage, cfg) {
   if (H.tapped) {
     a = panel(k, 152, 84, 135, 50, `How ${R.us} lost the ball`);
     const cols = halves.length > 1 ? [...H.halves, { half: 'all', ...H.total }] : H.halves;
-    const types = [...Object.entries(TURNOVER_LOST_HOW), ...(H.total.unset ? [['unset', { label: 'Not tapped' }]] : [])];
+    const types = [...Object.entries(TURNOVER_LOST_HOW), ...(H.total.unset ? [['unset', { label: 'Not recorded' }]] : [])];
     const y = table(k, a, ['', ...cols.map((c) => (c.half === 'all' ? 'Total' : halfLabel(c.half)))],
       types.map(([id, t]) => [t.label, ...cols.map((c) => c[id])]), { widths: [0.4, ...cols.map(() => 0.6 / cols.length)], rowH: 5 });
     const w = Object.entries(TURNOVER_HOW).map(([id, t]) => `${t.label.toLowerCase()} ${H.won[id]}`).join(', ');
     k.font(7); k.ink(MUTED);
-    k.text(k.fit(`Won: ${w}${H.won.unset ? `, not tapped ${H.won.unset}` : ''}`, a.w), a.x, y + 4);
+    k.text(k.fit(`Won: ${w}${H.won.unset ? `, not recorded ${H.won.unset}` : ''}`, a.w), a.x, y + 4);
   }
 
   // Men on the pitch
@@ -723,7 +723,7 @@ function pageChains(k, R, scope, halves) {
   });
 
   k.font(7.5); k.ink(MUTED);
-  doc.text(doc.splitTextToSize('Worked out from the log: an attack starts from the last time we won the ball before it (our kickout kept, their kickout won, a turnover won, or the throw-in at the start of a half). "Start not logged" means no ball won was logged before that attack, usually a turnover won that was missed. It is never guessed. Turnover types (tackle/block, their error, free/sideline) are an optional tap after a T/O won.', 185), M, 172);
+  doc.text(doc.splitTextToSize('Worked out from the log: an attack starts from the last time we won the ball before it (our kickout kept, their kickout won, a turnover won, or the throw-in at the start of a half). "Start not logged" means no ball won was logged before that attack, usually a turnover won that was missed. It is never guessed. Turnover reasons (tackle/block, their error, free/sideline) are optional after a T/O won.', 185), M, 172);
 
   footer(k, R, `Attack starts known for ${nd(tot.known)} attacks (${pc(tot.known)})${tot.known.pct != null && tot.known.pct < 80 ? '  ·  under 80%: treat the split with care' : ''}`);
 }
@@ -752,7 +752,7 @@ function pageHalfTime(k, R, scope, meta, cfg) {
       ? ['Turnovers won v lost', `${T.won} v ${T.lost}`, `balance ${signed(T.balance)}${T.mostLost ? `  ·  most lost: ${turnoverReport(scope, [], meta.lineup ?? []).mostLost?.name ?? `#${T.mostLost.player}`}, ${T.mostLost.n}` : ''}`]
       : ['Turnovers lost in attack', String(T.lost), 'won / lost outside attacks not tracked'],
     ['Shots scored', S.shots ? `${S.scores}/${S.shots}` : '-', S.shots ? `${pc(S.accuracy)}  ·  attacks scored ${nd(R.total.attacks.conversion)}` : 'no shots yet'],
-    ['Frees given away', tapped ? String(lostHow.free) : '-', tapped ? `in possession${O ? `  ·  ${R.them} shots from frees ${O.fromFree.d}` : ''}` : `"how" not tapped${O ? `  ·  ${R.them} shots from frees ${O.fromFree.d}` : ''}`],
+    ['Frees given away', tapped ? String(lostHow.free) : '-', tapped ? `in possession${O ? `  ·  ${R.them} shots from frees ${O.fromFree.d}` : ''}` : `reasons not recorded${O ? `  ·  ${R.them} shots from frees ${O.fromFree.d}` : ''}`],
   ];
   const tw = (PW - 2 * M - 3 * 4) / 4;
   tiles.forEach(([label, val, sub], i) => {
@@ -786,7 +786,7 @@ function pageHalfTime(k, R, scope, meta, cfg) {
   // Right: how we lost the ball.
   const rx = 158; const rw = PW - M - rx;
   let a = panel(k, rx, 60, rw, 62, `How ${R.us} lost the ball (${T.lost})`);
-  const types = [...Object.entries(TURNOVER_LOST_HOW), ['unset', { label: 'Not tapped' }]];
+  const types = [...Object.entries(TURNOVER_LOST_HOW), ['unset', { label: 'Not recorded' }]];
   const max = Math.max(1, ...types.map(([id]) => lostHow[id]));
   types.forEach(([id, t], i) => {
     const yy = a.y + i * 8.6;
