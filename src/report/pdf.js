@@ -11,7 +11,7 @@ import { halfLabel, matchMinute, halfLengthMs, elapsedMs } from '../clock.js';
 import { formatScore, kickoutSummary, chainSummary, turnoverSummary } from '../stats/index.js';
 import { outcomeDef, TURNOVER_HOW, TURNOVER_LOST_HOW } from '../events.js';
 import { ratio } from '../stats/util.js';
-import { buildReport, kickoutBattle, keptByDepth, shootingProfile, oppShootingProfile, momentum, turnoverReport, turnoverHow, kickoutWho, cardList, strengthSplit, matchEndMs } from './report-data.js';
+import { buildReport, kickoutBattle, keptByDepth, shootingProfile, oppShootingProfile, momentum, turnoverReport, turnoverHow, kickoutWho, kickoutFavourite, cardList, strengthSplit, matchEndMs } from './report-data.js';
 
 const PW = 297; // A4 landscape, mm
 const PH = 210;
@@ -812,6 +812,14 @@ function pageHalfTime(k, R, scope, meta, cfg) {
   ], { widths: [0.44, 0.28, 0.28], rowH: 7.4, colColours: [INK, cUs, cThem] });
   k.font(7); k.ink(MUTED); k.text('Share of all restarts won', a.x, a.y + 49);
   shareBar(k, a.x + 36, a.y + 46, a.w - 36, 5, B.us.totalWon.n, B.total, cUs, cThem);
+  // Where their kickouts go most (one plain line, JJ 2026-12-22).
+  if (on.theirs) {
+    const F = kickoutFavourite(scope, 'theirs', cfg);
+    const side = (s) => (s === 'centre' ? 'down the middle' : `to the ${s}`);
+    const txt = F.zone ? `${R.them} kickouts: most often ${F.zone.depth} ${side(F.zone.side)} (${F.n} of ${F.d})` : `${R.them} kickouts: no clear favourite yet (${F.d} with a spot)`;
+    k.font(9.5, 'bold'); k.ink(INK); k.text(k.fit(txt, a.w), a.x, a.y + 57);
+    k.font(6.5); k.ink(MUTED); k.text('Left / right as our players face their goal.', a.x, a.y + 61);
+  }
 
   footer(k, R, `Half time  ·  Kickouts won ${B.total ? `${B.us.totalWon.n}/${B.total}` : '-'}  ·  Turnovers ${tr.turnovers ? `won ${T.won}, lost ${T.lost}` : `lost in attack ${T.lost}`}  ·  Shots scored ${S.shots ? `${S.scores}/${S.shots}` : '-'}`);
 }

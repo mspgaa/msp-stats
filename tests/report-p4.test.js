@@ -62,3 +62,16 @@ test('sin bin runs on across half time using the real 1st-half length', () => {
   const s = strengthSplit(log, played, 37 * MIN + 35 * MIN);
   assert.deepEqual(s.map((r) => [r.key, r.ms / MIN]), [['15 v 15', 62], ['15 v 14', 10]]);
 });
+
+test('kickoutFavourite: their most common landing zone, our view; none on a tie or too few', async () => {
+  const { kickoutFavourite } = await import('../src/report/report-data.js');
+  const { log, mk } = makeLog();
+  // their kickouts land near y=L (their goal) + 70 m out = long; x > 2/3 width = our right
+  mk('kickout', 'won_clean', { team: 'theirs', x: 75, y: 70 });
+  mk('kickout', 'won_clean', { team: 'theirs', x: 80, y: 65 });
+  mk('kickout', 'won_clean', { team: 'theirs', x: 10, y: 120 });
+  assert.equal(kickoutFavourite(log, 'theirs').zone, null); // only 3
+  mk('kickout', 'won_clean', { team: 'theirs', x: 78, y: 60 });
+  const f = kickoutFavourite(log, 'theirs');
+  assert.deepEqual([f.zone, f.n, f.d], [{ depth: 'long', side: 'right' }, 3, 4]);
+});

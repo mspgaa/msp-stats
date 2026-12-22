@@ -228,6 +228,29 @@ export function turnoverHow(log, halves) {
   return { halves: halves.map((h) => ({ half: h, ...lost(h) })), total, won, tapped: sum(total) + sum(won) > 0 };
 }
 
+// Where a team's kickouts most often land (JJ 2026-12-22): depth + side.
+// Side is as OUR players see it facing the goal we attack (their kickouts: our
+// attacking end, so left/right = our forwards' left/right). A plain fact, no
+// flag: null when fewer than minN kicked out with a spot, or the top zone ties.
+export function kickoutFavourite(log, team, cfg = CONFIG, minN = 4) {
+  const { widthM } = cfg.PITCH;
+  const counts = new Map();
+  let d = 0;
+  for (const ev of activeEvents(log)) {
+    if (ev.type !== 'kickout' || ev.team !== team) continue;
+    const z = kickoutZone(ev.x, ev.y, team, cfg);
+    if (!z) continue;
+    const side = ['left', 'centre', 'right'][Math.min(2, Math.floor((ev.x / widthM) * 3))];
+    const key = `${z.depth} ${side}`;
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+    d += 1;
+  }
+  const top = [...counts.entries()].sort((a, b) => b[1] - a[1]);
+  if (d < minN || !top.length || top[0][1] < 2 || (top[1] && top[1][1] === top[0][1])) return { zone: null, n: top[0]?.[1] ?? 0, d };
+  const [depth, side] = top[0][0].split(' ');
+  return { zone: { depth, side }, n: top[0][1], d };
+}
+
 // Half-time page (JJ 2026-12-18): one page, "where are we doing badly?".
 // Kickouts per team from OUR point of view: who won each one, clean or break.
 export function kickoutWho(log, team) {
