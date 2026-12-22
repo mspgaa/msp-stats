@@ -18,6 +18,7 @@ const PH = 210;
 const M = 10; // margin
 const INK = '#141416';
 const MUTED = '#66666b';
+const DARK = '#2e2e33'; // half-time page: secondary text, still easy to read
 const LINE = '#e3e2de';
 const PAGE_BG = '#ffffff';
 const KEPT = '#0b6b30';
@@ -102,14 +103,14 @@ function table(k, a, head, rows, opts = {}) {
   const rh = opts.rowH ?? 6.2;
   let y = a.y;
   if (head.some(Boolean)) {
-    k.font(7, 'bold'); k.ink(MUTED);
+    k.font(opts.headFont ?? 7, 'bold'); k.ink(opts.headInk ?? MUTED);
     head.forEach((h, i) => (i === 0 ? k.text(h, xs[0], y + 3) : k.text(h, xs[i] + widths[i] * a.w - 1, y + 3, { align: 'right' })));
-    y += 4.5;
+    y += opts.headFont ? opts.headFont * 0.6 : 4.5;
   } else y -= 2;
   k.draw(LINE); k.doc.setLineWidth(0.2);
   rows.forEach((r, ri) => {
     const bold = opts.boldLast && ri === rows.length - 1;
-    k.font(8.5, bold ? 'bold' : 'normal');
+    k.font(opts.font ?? 8.5, bold ? 'bold' : 'normal');
     r.forEach((c, i) => {
       k.ink(i === 0 ? INK : (opts.colColours?.[i] ?? INK));
       if (i === 0) k.text(k.fit(c, widths[0] * a.w - 2), xs[0] + 1, y + rh / 2 + 1.3);
@@ -207,12 +208,12 @@ function marker(k, kind, x, y, r = 1.3) {
   else { k.draw(LOST); doc.setLineWidth(0.5); doc.circle(x, y, r * 0.87, 'S'); } // wide / short / blocked: same overall size as a point
 }
 
-function legend(k, x, y, items) {
-  k.font(7); let cx = x;
+function legend(k, x, y, items, big = false) {
+  k.font(big ? 8.5 : 7); let cx = x;
   for (const [kind, label] of items) {
     const pad = kind === 'goal' ? 1.2 : 0;
-    marker(k, kind, cx + 1.4 + pad, y - 1, 1.1);
-    k.ink(MUTED); k.text(label, cx + 3.6 + 2 * pad, y);
+    marker(k, kind, cx + 1.4 + pad, y - 1, big ? 1.3 : 1.1);
+    k.ink(big ? DARK : MUTED); k.text(label, cx + 3.6 + 2 * pad, y);
     cx += 6 + 2 * pad + k.doc.getTextWidth(label);
   }
 }
@@ -399,7 +400,7 @@ function shotMap(k, a, shotsIn, cfg, opts = {}) {
   const shots = [...shotsIn].filter((sh) => sh.x != null && L - sh.y <= shown).sort((p, q) => order[p.outcome] - order[q.outcome]);
   for (const sh of shots) { const [px, py] = toPg(sh.x, sh.y); marker(k, sh.outcome, px, py, 1.6); }
   const offMap = shotsIn.filter((sh) => sh.x == null || L - sh.y > shown).length;
-  legend(k, a.x, a.y + shown * s + 6, [['goal', 'Goal'], ['two_point', '2-pointer'], ['point', 'Point'], ['wide', opts.shortLegend ? 'Miss' : 'Miss (wide, short, blocked)']]);
+  legend(k, a.x, a.y + shown * s + 6, [['goal', 'Goal'], ['two_point', '2-pointer'], ['point', 'Point'], ['wide', opts.shortLegend ? 'Miss' : 'Miss (wide, short, blocked)']], !!opts.shortLegend);
   if (offMap) { k.font(6.5); k.ink(MUTED); k.text(`${offMap} not shown (no spot or past 65 m)`, a.x + a.w, a.y + shown * s + 12, { align: 'right' }); }
 }
 
@@ -734,7 +735,6 @@ function pageChains(k, R, scope, halves) {
 // "Where are we doing badly?" Big numbers on top, both shot maps on the
 // left, how we lost the ball and the kickout battle on the right. No flags.
 function pageHalfTime(k, R, scope, meta, cfg) {
-  const { us: cUs, them: cThem } = teamInks(R.colours);
   const { doc } = k;
   const tr = meta.tracked ?? {};
   const B = kickoutBattle(scope, 'all', cfg);
@@ -747,27 +747,35 @@ function pageHalfTime(k, R, scope, meta, cfg) {
 
   // Top strip: 4 big numbers.
   const tiles = [
-    ['Kickouts won (all)', B.total ? `${B.us.totalWon.pct}%` : '-', B.total ? `${B.us.totalWon.n} of ${B.total}  ·  own kept ${nd(B.us.kept)}  ·  theirs won ${nd(B.us.oppWon)}` : (tr.kickouts_ours === false && tr.kickouts_theirs === false ? 'not tracked this match' : 'none logged')],
+    ['Kickouts won (all)', B.total ? `${B.us.totalWon.pct}%` : '-', B.total ? [`${B.us.totalWon.n} of ${B.total} restarts`, `own kept ${nd(B.us.kept)}  ·  theirs won ${nd(B.us.oppWon)}`] : [tr.kickouts_ours === false && tr.kickouts_theirs === false ? 'not tracked this match' : 'none logged']],
     tr.turnovers
-      ? ['Turnovers won v lost', `${T.won} v ${T.lost}`, `balance ${signed(T.balance)}${T.mostLost ? `  ·  most lost: ${turnoverReport(scope, [], meta.lineup ?? []).mostLost?.name ?? `#${T.mostLost.player}`}, ${T.mostLost.n}` : ''}`]
-      : ['Turnovers lost in attack', String(T.lost), 'won / lost outside attacks not tracked'],
-    ['Shots scored', S.shots ? `${S.scores}/${S.shots}` : '-', S.shots ? `${pc(S.accuracy)}  ·  attacks scored ${nd(R.total.attacks.conversion)}` : 'no shots yet'],
-    ['Frees given away', tapped ? String(lostHow.free) : '-', tapped ? `in possession${O ? `  ·  ${R.them} shots from frees ${O.fromFree.d}` : ''}` : `reasons not recorded${O ? `  ·  ${R.them} shots from frees ${O.fromFree.d}` : ''}`],
+      ? ['Turnovers won v lost', `${T.won} v ${T.lost}`, [`balance ${signed(T.balance)}`, ...(T.mostLost ? [`most lost: ${turnoverReport(scope, [], meta.lineup ?? []).mostLost?.name ?? `#${T.mostLost.player}`}, ${T.mostLost.n}`] : [])]]
+      : ['Turnovers lost in attack', String(T.lost), ['won / lost outside attacks', 'not tracked']],
+    ['Shots scored', S.shots ? `${S.scores}/${S.shots}` : '-', S.shots ? [`${pc(S.accuracy)} of shots`, `attacks scored ${nd(R.total.attacks.conversion)}`] : ['no shots yet']],
+    ['Frees given away', tapped ? String(lostHow.free) : '-', [tapped ? 'in possession' : 'reasons not recorded', ...(O ? [`${R.them} shots from frees: ${O.fromFree.d}`] : [])]],
   ];
   const tw = (PW - 2 * M - 3 * 4) / 4;
   tiles.forEach(([label, val, sub], i) => {
     const x = M + i * (tw + 4);
-    k.draw(LINE); doc.setLineWidth(0.25); doc.rect(x, 28, tw, 26, 'S');
-    k.font(7.5, 'bold'); k.ink(MUTED); k.text(label.toUpperCase(), x + 4, 33.5);
-    k.font(22, 'bold'); k.ink(INK); k.text(val, x + 4, 44);
-    k.font(7.5); k.ink(MUTED); k.text(k.fit(sub, tw - 8), x + 4, 50.5);
+    k.draw(LINE); doc.setLineWidth(0.25); doc.rect(x, 27, tw, 31, 'S');
+    k.font(9, 'bold'); k.ink(DARK); k.text(label.toUpperCase(), x + 4, 32.5);
+    k.font(24, 'bold'); k.ink(INK); k.text(val, x + 4, 43.5);
+    k.font(9.5); k.ink(DARK); sub.forEach((line, j) => k.text(k.fit(line, tw - 8), x + 4, 49.5 + j * 4.4));
   });
+
+  // Panel with a bigger title (this page is read at a glance).
+  const hpanel = (x, y, w, h, title) => {
+    k.font(10, 'bold'); k.ink(INK); k.text(title.toUpperCase(), x, y + 5);
+    k.draw(INK); doc.setLineWidth(0.5); doc.line(x, y + 7, x + w, y + 7);
+    return { x, y: y + 11, w, h: h - 11 };
+  };
+  const big = { font: 11, headFont: 9, headInk: DARK };
 
   // Left: shot maps, ours and theirs (theirs turned to shoot at the top too).
   const maps = [[`${R.us} shots`, R.shots, S], ...(O ? [[`${R.them} shots (at our goal)`, O.shotList, O]] : [])];
   const mw = O ? 68 : 140;
   maps.forEach(([title, shots, P], i) => {
-    const a = panel(k, M + i * (mw + 4), 60, mw, 136, title);
+    const a = hpanel(M + i * (mw + 4), 63, mw, 133, title);
     const W = cfg.PITCH.widthM;
     const s = Math.min(a.w / W, O ? 0.8 : 1.05);
     const sub = { ...a, x: a.x + (a.w - W * s) / 2, w: W * s };
@@ -779,27 +787,27 @@ function pageHalfTime(k, R, scope, meta, cfg) {
       ['From frees', ndp(P.fromFree)],
       ['Wide / short / blocked', P.shots ? `${P.wide ?? 0} / ${P.short ?? 0} / ${P.blocked ?? 0}` : '-'],
     ];
-    table(k, { ...a, y: a.y + 68 * s + 16 }, ['', ''], rows, { widths: [0.55, 0.45], rowH: 6 });
+    table(k, { ...a, y: a.y + 68 * s + 17 }, ['', ''], rows, { ...big, widths: [0.6, 0.4], rowH: 7.6 });
   });
-  if (!O && !S.shots) { k.font(9); k.ink(MUTED); k.text('No shots yet.', M, 80); }
+  if (!O && !S.shots) { k.font(11); k.ink(DARK); k.text('No shots yet.', M, 84); }
 
   // Right: how we lost the ball.
   const rx = 158; const rw = PW - M - rx;
-  let a = panel(k, rx, 60, rw, 62, `How ${R.us} lost the ball (${T.lost})`);
+  let a = hpanel(rx, 63, rw, 60, `How ${R.us} lost the ball (${T.lost})`);
   const types = [...Object.entries(TURNOVER_LOST_HOW), ['unset', { label: 'Not recorded' }]];
   const max = Math.max(1, ...types.map(([id]) => lostHow[id]));
   types.forEach(([id, t], i) => {
-    const yy = a.y + i * 8.6;
-    k.font(9, 'bold'); k.ink(id === 'unset' ? MUTED : INK); k.text(t.label, a.x, yy + 4);
-    const bx = a.x + 36; const bw = a.w - 36 - 12;
-    k.box(bx, yy + 0.6, bw, 5, '#eef0f2');
-    if (lostHow[id]) k.box(bx, yy + 0.6, (bw * lostHow[id]) / max, 5, id === 'unset' ? GREY : LOST);
-    k.font(10, 'bold'); k.ink(INK); k.text(String(lostHow[id]), a.x + a.w, yy + 4.6, { align: 'right' });
+    const yy = a.y + i * 9.4;
+    k.font(11, 'bold'); k.ink(id === 'unset' ? DARK : INK); k.text(t.label, a.x, yy + 4.4);
+    const bx = a.x + 40; const bw = a.w - 40 - 12;
+    k.box(bx, yy + 0.4, bw, 5.6, '#eef0f2');
+    if (lostHow[id]) k.box(bx, yy + 0.4, (bw * lostHow[id]) / max, 5.6, id === 'unset' ? GREY : LOST);
+    k.font(12, 'bold'); k.ink(INK); k.text(String(lostHow[id]), a.x + a.w, yy + 4.8, { align: 'right' });
   });
-  if (!tr.turnovers) { k.font(7); k.ink(MUTED); k.text('Only attacks that ended in a turnover (turnovers module off).', a.x, a.y + 6 * 8.6 + 1); }
+  if (!tr.turnovers) { k.font(8.5); k.ink(DARK); k.text('Only attacks that ended in a turnover (turnovers module off).', a.x, a.y + 5 * 9.4 + 3); }
 
   // Right: kickouts, ours and theirs, who won them.
-  a = panel(k, rx, 126, rw, 70, 'Kickouts: who won them');
+  a = hpanel(rx, 127, rw, 69, 'Kickouts: who won them');
   const ko = { ours: kickoutWho(scope, 'ours'), theirs: kickoutWho(scope, 'theirs') };
   const on = { ours: tr.kickouts_ours !== false, theirs: tr.kickouts_theirs !== false };
   const col = (f) => ['ours', 'theirs'].map((t) => (on[t] ? f(ko[t]) : '-'));
@@ -809,19 +817,17 @@ function pageHalfTime(k, R, scope, meta, cfg) {
     [`   clean / break`, ...col((x) => `${x.usClean} / ${x.usBreak}`)],
     [`${R.them} won clean / break`, ...col((x) => `${x.themClean} / ${x.themBreak}`)],
     ['Kicked out of play', ...col((x) => x.out)],
-  ], { widths: [0.44, 0.28, 0.28], rowH: 7.4, colColours: [INK, cUs, cThem] });
-  k.font(7); k.ink(MUTED); k.text('Share of all restarts won', a.x, a.y + 49);
-  shareBar(k, a.x + 36, a.y + 46, a.w - 36, 5, B.us.totalWon.n, B.total, cUs, cThem);
+  ], { ...big, widths: [0.44, 0.28, 0.28], rowH: 7.6 });
   // Where their kickouts go most (one plain line, JJ 2026-12-22).
   if (on.theirs) {
     const F = kickoutFavourite(scope, 'theirs', cfg);
     const side = (s) => (s === 'centre' ? 'down the middle' : `to our ${s}`);
     const txt = F.zone ? `${R.them} kickouts: most often ${F.zone.depth} ${side(F.zone.side)} (${F.n} of ${F.d})` : `${R.them} kickouts: no clear favourite yet (${F.d} with a spot)`;
-    k.font(9.5, 'bold'); k.ink(INK); k.text(k.fit(txt, a.w), a.x, a.y + 57);
-    k.font(6.5); k.ink(MUTED); k.text('Our right = the side of our 10 and 13 (as we attack their goal).', a.x, a.y + 61);
+    k.font(11.5, 'bold'); k.ink(INK); k.text(k.fit(txt, a.w), a.x, a.y + 50.5);
+    k.font(9); k.ink(DARK); k.text('Our right = the side of our 10 and 13, as we attack their goal.', a.x, a.y + 56);
   }
 
-  footer(k, R, `Half time  ·  Kickouts won ${B.total ? `${B.us.totalWon.n}/${B.total}` : '-'}  ·  Turnovers ${tr.turnovers ? `won ${T.won}, lost ${T.lost}` : `lost in attack ${T.lost}`}  ·  Shots scored ${S.shots ? `${S.scores}/${S.shots}` : '-'}`);
+  footer(k, R, ''); // the top numbers already say it
 }
 
 export function makeReportPdf(JsPDF, meta, log, stage, cfgIn = CONFIG, crest = null) {
