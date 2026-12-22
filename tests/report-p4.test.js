@@ -25,7 +25,7 @@ test('turnovers: won, lost in attack, lost elsewhere, per half and per player', 
   assert.deepEqual(r.total, { won: 2, inAttack: 3, other: 1, lost: 4, balance: -2 });
   assert.deepEqual(r.halves.map((h) => [h.half, h.won, h.lost, h.balance]), [[1, 1, 3, -2], [2, 1, 1, 0]]);
   assert.deepEqual(r.players.map((p) => [p.name, p.lost, p.won, p.net]), [
-    ['Murphy (14)', 2, 0, -2], ['Kelly (11)', 1, 2, 1], ['No player', 1, 0, -1],
+    ['Murphy (14)', 2, 0, -2], ['Kelly (11)', 1, 2, 1], ['Unsure', 1, 0, -1],
   ]);
   assert.equal(r.mostLost.name, 'Murphy (14)');
 });

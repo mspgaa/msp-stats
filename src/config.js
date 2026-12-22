@@ -11,7 +11,8 @@ export const CONFIG = Object.freeze({
   // v6: turnover_how column (forced | error | free) for turnovers won
   // v7: turnover_how also on turnovers lost (T/O lost + attack ended in a turnover):
   //     free | sideline | error | forced
-  DATA_FORMAT_VERSION: 7,
+  // v8: no_player column (1 = turnover with no player to credit/blame, not "unsure")
+  DATA_FORMAT_VERSION: 8,
 
   // The app's own version, shown on the menu and written into every match file.
   APP_VERSION: '1.1 alpha',

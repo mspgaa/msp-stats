@@ -102,6 +102,7 @@ export function csvToEvents(text) {
       offPlayerId: str(g('player_off_id')),
       fromFree: g('from_free') === '1',
       how: str(g('turnover_how')),
+      noPlayer: g('no_player') === '1',
       delta: num(g('delta')),
       deleted: g('deleted') === '1',
       ...(g('edited') === '1' ? { editedAt: 1 } : {}),

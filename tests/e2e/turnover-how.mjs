@@ -17,7 +17,7 @@ let el = 0; const at = async (m) => { await page.clock.fastForward(m * MIN - el)
 
 // 1. Attack ended in a turnover, player picked first -> lost buttons straight away.
 await at(1); await click(page, '[data-field-player="10"]'); await click(page, '[data-attack="turnover"]');
-check('attack turnover: 4 lost buttons', await hows(), ['Free given away', 'Sideline', 'Own error', 'Tackle / block']);
+check('attack turnover: 4 lost buttons', await hows(), ['Free given away', 'Sideline', 'Own error', 'Contact / tackle']);
 await page.screenshot({ path: '/tmp/to-how-lost.png' });
 await click(page, '[data-to-how="sideline"]');
 check('buttons gone after a tap', await page.locator('[data-to-how]').count(), 0);
@@ -42,6 +42,14 @@ await at(4); await click(page, '[data-field-player="12"]'); await click(page, '[
 await page.clock.fastForward(10500); el += 10500;
 check('how buttons time out', await page.locator('[data-to-how]').count(), 0);
 
+// 4b. No player (JJ 2026-12-22): T/O won from their stray kick = one tap in the sheet.
+await at(4.5); await click(page, '[data-to="won"]');
+check('player sheet offers No player + why', await page.locator('#sheet [data-scorer-none]').allInnerTexts(), ['Tackle / block', 'Their error', 'Free / sideline']);
+await page.waitForTimeout(600); await page.screenshot({ path: '/tmp/to-noplayer-sheet.png' });
+await click(page, '#sheet [data-scorer-none="error"]');
+check('no how strip after No player', await page.locator('[data-to-how]').count(), 0);
+check('last event: No player, their error', (await last()).includes('No player · Turnover won (their error)'), true);
+
 // 5. Another attack turnover, typed then changed in the edit sheet.
 await at(5); await click(page, '[data-field-player="14"]'); await click(page, '[data-attack="turnover"]');
 await click(page, '[data-to-how="error"]');
@@ -50,13 +58,13 @@ await click(page, '[data-to-how="error"]');
 await click(page, '.strip .last');
 check('edit sheet: how was it lost', await page.locator('#sheet [data-set-how]').count(), 4);
 await click(page, '#sheet [data-set-how="forced"]');
-check('edit keeps the change', (await page.locator('#sheet [data-set-how].on').innerText()), 'Tackle / block');
+check('edit keeps the change', (await page.locator('#sheet [data-set-how].on').innerText()), 'Contact / tackle');
 await click(page, '#sheet [data-close]');
 
 await click(page, '#viewToggle'); await page.waitForTimeout(300);
 const st = await page.locator('#statsTables').innerText();
 const line = (label) => st.split('\n').find((l) => l.startsWith(label))?.replace(/\s+/g, ' ');
-check('stats: lost free / sideline / error / tackle', line('Lost: free / sideline / error / tackle')?.endsWith('1 / 1 / 0 / 1'), true);
+check('stats: lost free / sideline / error / tackle', line('Lost: free / sideline / error / contact')?.endsWith('1 / 1 / 0 / 1'), true);
 check('stats view does not scroll', await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight), true);
 await page.screenshot({ path: '/tmp/to-how-stats.png' });
 // Map switcher (JJ 2026-12-18): our shots by default, then each tracked map.
@@ -72,13 +80,13 @@ await click(page, '[data-pick-file="half"]'); await page.waitForSelector('[data-
 const [dh] = await Promise.all([page.waitForEvent('download'), click(page, '[data-save-file]')]);
 await dh.saveAs('/tmp/to-how-ht.pdf');
 const ht = execSync('pdftotext -layout /tmp/to-how-ht.pdf -').toString().replace(/ +/g, ' ');
-check('HT PDF: frees given away tile + how lost bars', /FREES GIVEN AWAY/.test(ht) && /Sideline 1/.test(ht) && /Tackle \/ block 1/.test(ht) && /Not tapped 1/.test(ht), true);
+check('HT PDF: frees given away tile + how lost bars', /FREES GIVEN AWAY/.test(ht) && /Sideline 1/.test(ht) && /Contact \/ tackle 1/.test(ht) && /Not tapped 1/.test(ht), true);
 await click(page, '[data-pick-file="full"]'); await page.waitForSelector('[data-save-file]');
 const [dl] = await Promise.all([page.waitForEvent('download'), click(page, '[data-save-file]')]);
 await dl.saveAs('/tmp/to-how-ft.pdf');
 const txt = execSync('pdftotext -layout /tmp/to-how-ft.pdf -').toString().replace(/ +/g, ' ');
-check('PDF: how lost panel', /HOW MSP LOST THE BALL/.test(txt) && /Sideline 1 0 1/.test(txt) && /Tackle \/ block 1 0 1/.test(txt) && /Not tapped 1 0 1/.test(txt), true);
-check('PDF: how won line', /Won: tackle \/ block 1, their error 0, free \/ sideline 0/.test(txt), true);
+check('PDF: how lost panel', /HOW MSP LOST THE BALL/.test(txt) && /Sideline 1 0 1/.test(txt) && /Contact \/ tackle 1 0 1/.test(txt) && /Not tapped 1 0 1/.test(txt), true);
+check('PDF: how won line', /Won: tackle \/ block 1, their error 1, free \/ sideline 0/.test(txt), true);
 const errs = errors.filter((e) => !e.includes('Offline copy not installed'));
 console.log(errs);
 console.log(fails.length || errs.length ? `${fails.length} FAILED` : 'ALL OK');
