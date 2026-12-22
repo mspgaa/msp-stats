@@ -815,10 +815,10 @@ function pageHalfTime(k, R, scope, meta, cfg) {
   // Where their kickouts go most (one plain line, JJ 2026-12-22).
   if (on.theirs) {
     const F = kickoutFavourite(scope, 'theirs', cfg);
-    const side = (s) => (s === 'centre' ? 'down the middle' : `to the ${s}`);
+    const side = (s) => (s === 'centre' ? 'down the middle' : `to our ${s}`);
     const txt = F.zone ? `${R.them} kickouts: most often ${F.zone.depth} ${side(F.zone.side)} (${F.n} of ${F.d})` : `${R.them} kickouts: no clear favourite yet (${F.d} with a spot)`;
     k.font(9.5, 'bold'); k.ink(INK); k.text(k.fit(txt, a.w), a.x, a.y + 57);
-    k.font(6.5); k.ink(MUTED); k.text('Left / right as our players face their goal.', a.x, a.y + 61);
+    k.font(6.5); k.ink(MUTED); k.text('Our right = the side of our 10 and 13 (as we attack their goal).', a.x, a.y + 61);
   }
 
   footer(k, R, `Half time  ·  Kickouts won ${B.total ? `${B.us.totalWon.n}/${B.total}` : '-'}  ·  Turnovers ${tr.turnovers ? `won ${T.won}, lost ${T.lost}` : `lost in attack ${T.lost}`}  ·  Shots scored ${S.shots ? `${S.scores}/${S.shots}` : '-'}`);

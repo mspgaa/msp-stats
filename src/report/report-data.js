@@ -230,7 +230,7 @@ export function turnoverHow(log, halves) {
 
 // Where a team's kickouts most often land (JJ 2026-12-22): depth + side.
 // Side is as OUR players see it facing the goal we attack (their kickouts: our
-// attacking end, so left/right = our forwards' left/right). A plain fact, no
+// attacking end, so left/right = our forwards' left/right: 'our right' = 10/13 side). A plain fact, no
 // flag: null when fewer than minN kicked out with a spot, or the top zone ties.
 export function kickoutFavourite(log, team, cfg = CONFIG, minN = 4) {
   const { widthM } = cfg.PITCH;
