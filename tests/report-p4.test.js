@@ -25,7 +25,7 @@ test('turnovers: won, lost in attack, lost elsewhere, per half and per player', 
   assert.deepEqual(r.total, { won: 2, inAttack: 3, other: 1, lost: 4, balance: -2 });
   assert.deepEqual(r.halves.map((h) => [h.half, h.won, h.lost, h.balance]), [[1, 1, 3, -2], [2, 1, 1, 0]]);
   assert.deepEqual(r.players.map((p) => [p.name, p.lost, p.won, p.net]), [
-    ['Murphy (14)', 2, 0, -2], ['Kelly (11)', 1, 2, 1], ['No player', 1, 0, -1],
+    ['Murphy (14)', 2, 0, -2], ['Kelly (11)', 1, 2, 1], ['Unsure', 1, 0, -1],
   ]);
   assert.equal(r.mostLost.name, 'Murphy (14)');
 });
@@ -61,4 +61,17 @@ test('sin bin runs on across half time using the real 1st-half length', () => {
   const played = { 1: 37 * MIN };
   const s = strengthSplit(log, played, 37 * MIN + 35 * MIN);
   assert.deepEqual(s.map((r) => [r.key, r.ms / MIN]), [['15 v 15', 62], ['15 v 14', 10]]);
+});
+
+test('kickoutFavourite: their most common landing zone, our view; none on a tie or too few', async () => {
+  const { kickoutFavourite } = await import('../src/report/report-data.js');
+  const { log, mk } = makeLog();
+  // their kickouts land near y=L (their goal) + 70 m out = long; x > 2/3 width = our right
+  mk('kickout', 'won_clean', { team: 'theirs', x: 75, y: 70 });
+  mk('kickout', 'won_clean', { team: 'theirs', x: 80, y: 65 });
+  mk('kickout', 'won_clean', { team: 'theirs', x: 10, y: 120 });
+  assert.equal(kickoutFavourite(log, 'theirs').zone, null); // only 3
+  mk('kickout', 'won_clean', { team: 'theirs', x: 78, y: 60 });
+  const f = kickoutFavourite(log, 'theirs');
+  assert.deepEqual([f.zone, f.n, f.d], [{ depth: 'long', side: 'right' }, 3, 4]);
 });

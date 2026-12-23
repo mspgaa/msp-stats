@@ -124,7 +124,7 @@ export const TURNOVER_LOST_HOW = Object.freeze({
   free: { label: 'Free given away', short: 'Free' },
   sideline: { label: 'Sideline', short: 'Sideline' },
   error: { label: 'Own error', short: 'Error' },
-  forced: { label: 'Tackle / block', short: 'Tackle' },
+  forced: { label: 'Contact / tackle', short: 'Contact' },
 });
 
 // Which "how" options an event can take (null = none).
@@ -204,6 +204,9 @@ export function createEvent(fields, ctx) {
     offPlayerId: fields.offPlayerId ?? null,
     fromFree: !!fields.fromFree,
     how: howOptions(type, outcome)?.[fields.how] ? fields.how : null, // turnovers only (won or lost)
+    // Turnover with nobody to blame or credit (their stray kick, a free, a miskick
+    // out): a real answer, not "Unsure" (someone did it, we don't know who).
+    noPlayer: !!fields.noPlayer && !!howOptions(type, outcome),
     delta: type === 'opp_score' ? (fields.delta ?? 1) : null,
     deleted: false,
   };
@@ -217,13 +220,13 @@ export function missingDetails(ev, tracked = {}) {
     if (isShot(ev)) {
       if (ev.x == null) missing.push('spot on pitch');
       if (ev.player == null) missing.push('player');
-    } else if (tracked.player_on_attacks !== false && ev.player == null) {
+    } else if (tracked.player_on_attacks !== false && ev.player == null && !ev.noPlayer) {
       missing.push('player');
     }
   }
   if ((ev.type === 'kickout' || ev.type === 'opp_shot') && ev.x == null) missing.push('spot on pitch');
   if (ev.type === 'card' && ev.team === 'ours' && ev.player == null) missing.push('player');
-  if (ev.type === 'turnover' && ev.player == null) missing.push('player');
+  if (ev.type === 'turnover' && ev.player == null && !ev.noPlayer) missing.push('player');
   return missing;
 }
 

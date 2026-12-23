@@ -523,3 +523,9 @@ label.notes textarea { margin: 0; padding: 8px 10px; min-height: 0; resize: vert
 #strip .to-how.lost { grid-template-columns: auto repeat(4, minmax(0, 1fr)); }
 #strip .to-how.lost button { background: #fff; color: var(--miss); border: 2px solid var(--miss); font-size: 15px; }
 #strip .to-how button.them { background: #fff; color: var(--miss); border: 2px solid var(--miss); }
+
+/* Player sheet, turnovers: "No player" + why, one tap (JJ 2026-12-22). */
+#sheet .no-player { display: grid; grid-template-columns: auto; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; align-items: stretch; margin-top: 12px; }
+#sheet .no-player .q { align-self: center; font-weight: 800; font-size: 15px; line-height: 1.1; padding-right: 4px; }
+#sheet .no-player .q small { display: block; font-size: 11.5px; font-weight: 500; color: var(--muted); }
+#sheet .no-player button { min-height: 44px; font-weight: 700; background: #fff; border: 2px solid var(--ink); }

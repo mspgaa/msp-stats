@@ -79,7 +79,7 @@ const head = csv[0].split(',');
 const rows = csv.slice(1).map((l) => l.split(','));
 const opp = rows.filter((r) => r[head.indexOf('event_type')] === 'opp_shot' && r[head.indexOf('deleted')] === '0');
 check('CSV opp_shot rows', opp.length, 6);
-check('CSV version 7', rows[0][head.indexOf('data_format_version')], '7');
+check('CSV version 8', rows[0][head.indexOf('data_format_version')], '8');
 check('CSV free flagged', opp.filter((r) => r[head.indexOf('from_free')] === '1').length, 1);
 await click(page, '#sheet .sheet-head [data-close]');
 check('Back closes export', await page.locator('#sheet[open]').count(), 0);
