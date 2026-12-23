@@ -77,7 +77,7 @@ export function chainSummary(log, half = 'all') {
   const attacks = filterByHalf(activeEvents(log), half).filter((ev) => ev.type === 'attack');
   const rows = CHAIN_STARTS.map((s) => startRow(s, attacks.filter((ev) => starts.get(ev.id)?.start === s.id)));
   const fromTo = attacks.filter((ev) => starts.get(ev.id)?.start === 'turnover');
-  const byHow = [...Object.entries(TURNOVER_HOW).map(([id, h]) => ({ id, label: h.label })), { id: 'unset', label: 'Type not tapped' }]
+  const byHow = [...Object.entries(TURNOVER_HOW).map(([id, h]) => ({ id, label: h.label })), { id: 'unset', label: 'Reason not recorded' }]
     .map((h) => startRow(h, fromTo.filter((ev) => (starts.get(ev.id).from?.how ?? 'unset') === h.id)));
   const known = attacks.length - rows.find((r) => r.id === 'unknown').attacks;
   return {

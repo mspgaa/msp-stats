@@ -14,6 +14,7 @@ export function updateEvent(log, id, patch, now) {
     const next = { ...ev, ...patch, editedAt: now };
     // A turnover "how" only stays if it still fits (e.g. outcome changed won -> lost).
     if (next.how && !howOptions(next.type, next.outcome)?.[next.how]) next.how = null;
+    if (next.player != null || !howOptions(next.type, next.outcome)) next.noPlayer = false; // a player, or no longer a turnover
     return next;
   });
 }

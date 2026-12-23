@@ -58,3 +58,20 @@ test('changing a turnover outcome drops a "how" that no longer fits', async () =
   const at = mk('attack', 'turnover', { player: 4, how: 'free' });
   assert.equal(updateEvent(log, at.id, { outcome: 'wide' }, 1)[2].how, null);
 });
+
+test('"No player" turnovers: real answer, not flagged as missing; cleared when a player is set', async () => {
+  const { updateEvent } = await import('../src/log.js');
+  const { turnoverReport } = await import('../src/report/report-data.js');
+  const { log, mk } = makeLog();
+  const a = mk('turnover', 'won', { noPlayer: true, how: 'error' });
+  const b = mk('turnover', 'lost');                       // unsure
+  const c = mk('attack', 'turnover', { noPlayer: true, how: 'sideline' });
+  const d = mk('attack', 'wide', { noPlayer: true });    // not a turnover: ignored
+  assert.equal(a.noPlayer, true); assert.equal(c.noPlayer, true); assert.equal(d.noPlayer, false);
+  assert.deepEqual(missingDetails(a), []);
+  assert.deepEqual(missingDetails(c), []);
+  assert.deepEqual(missingDetails(b), ['player']);
+  const names = turnoverReport(log, [1]).players.map((p) => p.name).sort();
+  assert.deepEqual(names, ['No player', 'Unsure']);
+  assert.equal(updateEvent(log, a.id, { player: 6 }, 1)[0].noPlayer, false);
+});
