@@ -26,8 +26,9 @@ HALF_SHORT = {1: "1st", 2: "2nd", 3: "ET1", 4: "ET2"}
 SEGMENT_MIN = 10  # match split into 10-minute blocks per half: 0-10, 10-20, 20-30, 30+
 
 
-def normal_half_s(half: int) -> int:
-    return (35 if half <= 2 else 10) * 60
+def normal_half_s(half: int, header: dict | None = None) -> float:
+    """Half length before added time: picked per match in the app, 35 min in older files."""
+    return (((header or {}).get("half_length_min") or 35) if half <= 2 else 10) * 60
 
 
 @dataclass
@@ -41,8 +42,8 @@ class Match:
         return self.header.get("tracked") or {}
 
     def is_tracked(self, module: str) -> bool:
-        # turnovers are opt-in; everything else is on unless switched off
-        default = module != "turnovers"
+        # these count as off if the file doesn't mention them; the rest are on unless switched off
+        default = module not in {"turnovers", "opp_shots", "attack_chains"}
         return bool(self.tracked.get(module, default))
 
     @property
@@ -65,7 +66,8 @@ class Match:
 def make_match(header: dict, events: pd.DataFrame) -> Match:
     """Build a Match from a header dict and that match's (non-deleted) event rows."""
     ev = events.copy()
-    for col, default in [("unreliable", 0), ("men_us", 15), ("men_them", 15), ("edited", 0), ("from_free", 0)]:
+    for col, default in [("unreliable", 0), ("men_us", 15), ("men_them", 15), ("edited", 0), ("from_free", 0),
+                         ("no_player", 0)]:
         if col not in ev:
             ev[col] = default
     ev["half"] = ev["half"].astype(int)
@@ -79,7 +81,7 @@ def make_match(header: dict, events: pd.DataFrame) -> Match:
         last = ev.loc[ev["half"] == h, "match_time_s"].max()
         last = 0 if pd.isna(last) else float(last)
         # the recorded length, else the normal length, never shorter than the last event
-        half_len[h] = max(played.get(h, normal_half_s(h)), last)
+        half_len[h] = max(played.get(h, normal_half_s(h, header)), last)
     starts, acc = {}, 0.0
     for h in halves:
         starts[h] = acc
@@ -91,8 +93,8 @@ def make_match(header: dict, events: pd.DataFrame) -> Match:
     ev["points"] = 0
     att = ev["event_type"] == "attack"
     ev.loc[att, "points"] = ev.loc[att, "outcome"].map(SCORE_VALUES).fillna(0).astype(int)
-    opp = ev["event_type"] == "opp_score"
-    ev.loc[opp, "points"] = (ev.loc[opp, "outcome"].map(SCORE_VALUES).fillna(0) * ev.loc[opp, "delta"].fillna(1)).astype(int)
+    opp = stats.is_opp_score(ev)
+    ev.loc[opp, "points"] = stats.opp_points(ev)[opp]
     ev["segment"] = [segment_label(h, s) for h, s in zip(ev["half"], ev["match_time_s"])]
     return Match(header=header, events=ev, half_len_s=half_len)
 
@@ -132,7 +134,7 @@ def our_scores(m: Match) -> pd.DataFrame:
 
 def their_scores(m: Match) -> pd.DataFrame:
     e = m.events
-    return e[e["event_type"] == "opp_score"]
+    return e[stats.is_opp_score(e)]
 
 
 def tally(rows: pd.DataFrame, delta: bool = False) -> dict:
@@ -180,7 +182,7 @@ def attacks_by(m: Match, key: str) -> pd.DataFrame:
         order = m.halves
     for k in order:
         r = m.events[m.events[key] == k]
-        their = int(r.loc[r["event_type"] == "opp_score", "points"].sum())
+        their = int(r.loc[stats.is_opp_score(r), "points"].sum())
         label = HALF_LABEL.get(k, k) if key == "half" else k
         rows.append({"label": label, **attack_numbers(r), "their_points": their})
     return pd.DataFrame(rows)
@@ -224,7 +226,7 @@ def numbers_table(m: Match) -> pd.DataFrame:
         if mins[st] < 0.5 and r.empty:
             continue
         a = attack_numbers(r)
-        their = int(r.loc[r["event_type"] == "opp_score", "points"].sum())
+        their = int(r.loc[stats.is_opp_score(r), "points"].sum())
         rows.append({"state": st, "minutes": round(mins[st], 1), "attacks": a["attacks"], "our_points": a["points"],
                      "their_points": their, "diff_per_10": ratio((a["points"] - their) * 10, mins[st])})
     return pd.DataFrame(rows)
@@ -338,7 +340,7 @@ def kickout_chains(m: Match) -> pd.DataFrame:
         stop = nxt[nxt["event_type"] == "kickout"]
         passage = nxt if stop.empty else nxt.loc[: stop.index[0] - 1]
         us = int(passage.loc[passage["event_type"] == "attack", "points"].sum())
-        them = int(passage.loc[(passage["event_type"] == "opp_score") & (passage["delta"].fillna(1) > 0), "points"].sum())
+        them = int(passage.loc[stats.is_opp_score(passage) & (passage["delta"].fillna(1) > 0), "points"].sum())
         we_won = (r.outcome.startswith("won") and r.team == "ours") or (not r.outcome.startswith("won") and r.team == "theirs")
         rows.append({"t": r.t, "half": r.half, "team": r.team, "outcome": r.outcome, "we_won": we_won,
                      "depth": r.ko_zone_depth, "our_points_after": us, "their_points_after": them,
@@ -347,7 +349,7 @@ def kickout_chains(m: Match) -> pd.DataFrame:
 
 
 def _first_score_is_ours(p: pd.DataFrame) -> bool:
-    sc = p[((p["event_type"] == "attack") & (p["points"] > 0)) | ((p["event_type"] == "opp_score") & (p["delta"].fillna(1) > 0))]
+    sc = p[((p["event_type"] == "attack") & (p["points"] > 0)) | (stats.is_opp_score(p) & (p["delta"].fillna(1) > 0))]
     return not sc.empty and sc.iloc[0]["event_type"] == "attack"
 
 
@@ -372,8 +374,8 @@ def kickout_chain_summary(ch: pd.DataFrame) -> pd.DataFrame:
 def score_flow(m: Match) -> pd.DataFrame:
     """Every score in order with the running totals. Opposition corrections (−) are applied in place."""
     e = m.events
-    s = e[((e["event_type"] == "attack") & (e["points"] > 0)) | (e["event_type"] == "opp_score")].copy()
-    s["team"] = s["event_type"].map({"attack": "us", "opp_score": "them"})
+    s = e[((e["event_type"] == "attack") & (e["points"] > 0)) | stats.is_opp_score(e)].copy()
+    s["team"] = s["event_type"].map({"attack": "us", "opp_score": "them", "opp_shot": "them"})
     s["us_pts"] = s["points"].where(s["team"] == "us", 0)
     s["them_pts"] = s["points"].where(s["team"] == "them", 0)
     s["us_total"] = s["us_pts"].cumsum()
@@ -524,8 +526,9 @@ def data_checks(m: Match, n_deleted: int = 0) -> list[str]:
     if ko["x"].isna().any():
         notes.append(f"{int(ko['x'].isna().sum())} kickout(s) have no spot: counted, but not in the zones.")
     att = e[(e["event_type"] == "attack") & ~e["outcome"].isin(SHOT_OUTCOMES)]
-    if m.is_tracked("player_on_attacks") and att["player"].isna().any():
-        notes.append(f"{int(att['player'].isna().sum())} attack turnover(s) have no player.")
+    unknown = att["player"].isna() & (att["no_player"].fillna(0) == 0)  # "No single player" is an answer, not a gap
+    if m.is_tracked("player_on_attacks") and unknown.any():
+        notes.append(f"{int(unknown.sum())} attack turnover(s) have no player.")
     flags = m.header.get("unreliable") or {}
     for stat, halves in flags.items():
         if halves:

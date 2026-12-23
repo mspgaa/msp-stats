@@ -51,6 +51,30 @@ def test_score_counts_goals_twos_and_opposition_corrections():
     assert [h["us"]["total"] for h in s["halves"]] == [5, 0]
 
 
+def test_opposition_shots_that_score_count_everywhere_the_buttons_do():
+    m = match([row(1, 1, 1, "kickout", "lost_clean", "ours", ko_zone_depth="long"),
+               row(2, 1, 2, "opp_shot", "goal", "theirs", x=42.5, y=8), row(3, 1, 3, "opp_shot", "wide", "theirs", x=30, y=20),
+               row(4, 1, 4, "opp_score", "point", "theirs"), row(5, 2, 1, "opp_shot", "two_point", "theirs", x=42.5, y=42, from_free=1)])
+    s = ms.score_summary(m)
+    assert s["them"]["text"] == "1-03 (6)" and [h["them"]["total"] for h in s["halves"]] == [4, 2]
+    assert ms.attacks_by(m, "half")["their_points"].tolist() == [4, 2]
+    assert ms.kickout_chains(m)["their_points_after"].tolist() == [4]
+    assert ms.score_flow(m)["them_total"].tolist() == [3, 4, 6]
+    assert ms.scoring_runs(m).iloc[0]["team"] == "them"
+    assert ms.numbers_table(m)["their_points"].sum() == 6
+    assert ms.attack_numbers(m.events)["attacks"] == 0 and len(ms.shots(m)) == 0
+
+
+def test_no_single_player_is_not_a_missing_player():
+    m = match([row(1, 1, 1, outcome="turnover", no_player=1), row(2, 1, 2, outcome="turnover", no_player=None)])
+    assert "1 attack turnover(s) have no player." in ms.data_checks(m)
+
+
+def test_half_length_picked_in_the_app_is_used_when_the_real_one_is_missing():
+    m = match([row(1, 1, 5)], half_lengths_played_ms={}, half_length_min=30)
+    assert m.length_s == 60 * 60
+
+
 def test_attack_funnel_and_segments():
     m = match([row(1, 1, 2), row(2, 1, 3, outcome="turnover"), row(3, 1, 12, outcome="wide"), row(4, 1, 36, outcome="goal")])
     a = ms.attack_numbers(m.events)

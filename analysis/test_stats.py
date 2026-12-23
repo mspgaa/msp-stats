@@ -1,6 +1,8 @@
 """Run with:  python -m pytest analysis"""
+import json
 import math
 import subprocess
+import zipfile
 from pathlib import Path
 
 import pandas as pd
@@ -75,6 +77,64 @@ def test_attack_funnel_counts_and_opposition_corrections():
             ev(event_type="opp_score", team="theirs", outcome="point", delta=-1)]
     f = stats.attack_funnel(pd.DataFrame(rows), matches_df()).iloc[0]
     assert (f.attacks, f.shots, f.scores, f.turnovers, f.our_total, f.their_total) == (3, 2, 1, 1, 3, 1)
+
+
+def test_opposition_score_adds_buttons_and_their_scored_shots():
+    rows = [ev(outcome="point"),
+            ev(event_type="opp_shot", team="theirs", outcome="goal", y=10.0),
+            ev(event_type="opp_shot", team="theirs", outcome="two_point", y=42.0, from_free=1),
+            ev(event_type="opp_shot", team="theirs", outcome="wide", y=20.0),
+            ev(event_type="opp_score", team="theirs", outcome="point", delta=1)]
+    df = pd.DataFrame(rows)
+    f = stats.attack_funnel(df, matches_df()).iloc[0]
+    assert (f.attacks, f.shots, f.our_total, f.their_total) == (1, 1, 1, 6)
+    assert len(stats.shots_table(df, matches_df())) == 1  # their shots stay out of our zones
+
+
+def write_export(folder, name, version, rows, exported_at="2027-03-01T18:00:00Z"):
+    base = {"data_format_version": version, "match_id": name, "deleted": 0, "unreliable": 0}
+    rows = [{**ev(), **base, "event_id": f"e{i}", **r} for i, r in enumerate(rows)]
+    pd.DataFrame(rows).to_csv(folder / f"{name}_events.csv", index=False)
+    header = {"match_id": name, "date": "2027-03-01", "opposition": "X", "data_format_version": version,
+              "pitch_m": PITCH, "exported_at": exported_at}
+    (folder / f"{name}_header.json").write_text(json.dumps(header))
+
+
+def test_every_known_version_loads(tmp_path):
+    for v in stats.KNOWN_FORMAT_VERSIONS:
+        write_export(tmp_path, f"m{v}", v, [{}])
+    matches, events, problems = stats.load_folder(tmp_path)
+    assert problems == []
+    assert len(matches) == len(events) == len(stats.KNOWN_FORMAT_VERSIONS)
+    assert (events["no_player"] == 0).all()  # filled in for files from before v8
+
+
+def test_newest_export_wins_whatever_the_file_is_called(tmp_path):
+    # Windows names the second download "x_match (1).zip", which sorts before "x_match.zip"
+    for zip_name, outcome, day in [("x_match.zip", "point", "01"), ("x_match (1).zip", "goal", "02")]:
+        write_export(tmp_path, "m1", 8, [{"outcome": outcome}], exported_at=f"2027-03-{day}T18:00:00Z")
+        with zipfile.ZipFile(tmp_path / zip_name, "w") as z:
+            for f in ["m1_events.csv", "m1_header.json"]:
+                z.write(tmp_path / f, f)
+                (tmp_path / f).unlink()
+    _, events, _ = stats.load_folder(tmp_path)
+    assert events["outcome"].tolist() == ["goal"]
+
+
+def test_unknown_version_is_skipped_with_a_warning(tmp_path):
+    write_export(tmp_path, "good", max(stats.KNOWN_FORMAT_VERSIONS), [{}])
+    write_export(tmp_path, "future", 999, [{}])
+    matches, events, problems = stats.load_folder(tmp_path)
+    assert list(matches["match_id"]) == ["good"] and set(events["match_id"]) == {"good"}
+    assert len(problems) == 1 and "future" in problems[0] and "999" in problems[0]
+
+
+def test_not_confident_opposition_shots_still_count_on_the_scoreboard(tmp_path):
+    opp = {"event_type": "opp_shot", "team": "theirs", "player_id": None, "y": 12.0, "unreliable": 1}
+    write_export(tmp_path, "m1", 8, [{}, {**opp, "outcome": "goal"}, {**opp, "outcome": "wide"}])
+    matches, events, _ = stats.load_folder(tmp_path, include_unreliable=False)
+    assert stats.attack_funnel(events, matches).iloc[0].their_total == 3
+    assert not (events["event_type"] == "opp_shot").any()
 
 
 def test_end_to_end_on_app_export(tmp_path):

@@ -103,7 +103,7 @@ def takeaways(m: ms.Match, hl: dict, avg: dict | None, sh: pd.DataFrame, k: pd.D
         L(10, line)
 
     # misses
-    st = ms.shooting_table(sh).set_index("label")
+    st = ms.shooting_table(sh).set_index("label").astype(object)  # object: keeps counts as 2, not 2.0
     if len(sh) >= 6:
         short, blk = int((sh["outcome"] == "short").sum()), int((sh["outcome"] == "blocked").sum())
         if short >= 3:

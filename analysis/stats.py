@@ -13,7 +13,9 @@ from pathlib import Path
 
 import pandas as pd
 
-KNOWN_FORMAT_VERSIONS = {2, 3, 4}
+# What each version added is listed next to DATA_FORMAT_VERSION in src/config.js.
+# When the app bumps it: check the numbers here still hold, then add it.
+KNOWN_FORMAT_VERSIONS = {2, 3, 4, 5, 6, 7, 8}
 SCORE_VALUES = {"point": 1, "two_point": 2, "goal": 3}
 SHOT_OUTCOMES = {"point", "two_point", "goal", "wide", "short", "blocked"}
 SCORE_OUTCOMES = set(SCORE_VALUES)
@@ -30,15 +32,20 @@ SHRINK_K = 5  # zone rate is pulled toward the overall rate as if it had 5 avera
 
 def _read_pair(files: dict[str, str]) -> tuple[list[dict], list[pd.DataFrame], list[str]]:
     headers, events, problems = [], [], []
+    exported = {}  # header file name -> when it was exported
     for name, text in files.items():
         try:
             if name.lower().endswith(".json"):
                 headers.append(json.loads(text))
+                exported[name] = str(headers[-1].get("exported_at") or "")
             elif name.lower().endswith(".csv"):
-                events.append(pd.read_csv(io.StringIO(text), dtype={"match_id": str, "player_id": str}))
+                events.append((name, pd.read_csv(io.StringIO(text), dtype={"match_id": str, "player_id": str})))
         except Exception as err:  # keep going; report at the end
             problems.append(f"{name}: {err}")
-    return headers, events, problems
+    # oldest export first, so the newest wins when a match was exported twice
+    # (by file name, "x_match (1).zip" would come before "x_match.zip")
+    events.sort(key=lambda e: exported.get(e[0].replace("_events.csv", "_header.json"), ""))
+    return headers, [df for _, df in events], problems
 
 
 HEADER_FIELDS = ["date", "opposition", "competition", "venue", "data_format_version", "app_version", "camera_position",
@@ -50,9 +57,11 @@ def load_folder(folder: str | Path, include_unreliable: bool = True) -> tuple[pd
 
     Returns (matches, events, problems). matches has one row per match
     (newest export wins if a match was exported twice). Deleted events are
-    dropped. Events from an unknown data_format_version are skipped.
+    dropped. A match in an unknown data_format_version is skipped, with a
+    line in problems.
     include_unreliable=False also drops rows the logger marked "not confident"
-    (the season trends do this by default, as the spec says).
+    (the season trends do this by default, as the spec says). Opposition
+    shots that scored stay as plain scores, so the result is still right.
     """
     folder = Path(folder)
     paths = [folder] if folder.is_file() else sorted(folder.iterdir())
@@ -89,17 +98,21 @@ def load_folder(folder: str | Path, include_unreliable: bool = True) -> tuple[pd
     if events.empty:
         return matches, events, problems
     bad = ~events["data_format_version"].isin(KNOWN_FORMAT_VERSIONS)
-    for v in sorted(events.loc[bad, "data_format_version"].unique()):
-        problems.append(f"Skipped events with unknown data_format_version {v} (script needs updating)")
+    for (mid, v), _ in events[bad].groupby(["match_id", "data_format_version"]):
+        problems.append(f"Skipped match {mid}: unknown data_format_version {v} (script needs updating)")
+    # drop the match too, or it would count as a game with 0 attacks
+    matches = matches[~matches["match_id"].isin(events.loc[bad, "match_id"])].reset_index(drop=True)
     events = events[~bad]
     events = events.drop_duplicates(subset=["match_id", "event_id"], keep="last")
     events = events[events["deleted"].fillna(0).astype(int) == 0].copy()
-    for col, default in [("unreliable", 0), ("men_us", 15), ("men_them", 15), ("edited", 0)]:
+    for col, default in [("unreliable", 0), ("men_us", 15), ("men_them", 15), ("edited", 0),
+                         ("turnover_how", None), ("no_player", 0)]:
         if col not in events:  # older formats
             events[col] = default
     events["unreliable"] = events["unreliable"].fillna(0).astype(int)
+    events["no_player"] = events["no_player"].fillna(0).astype(int)
     if not include_unreliable:
-        events = events[events["unreliable"] == 0]
+        events = drop_unreliable(events)
     no_header = set(events["match_id"]) - set(matches["match_id"])
     for mid in sorted(no_header):
         problems.append(f"Events for match {mid} have no header file (skipped)")
@@ -119,6 +132,28 @@ def filter_matches(matches: pd.DataFrame, events: pd.DataFrame, competition=None
 
 
 # ---------- helpers ----------
+
+def is_opp_score(events: pd.DataFrame) -> pd.Series:
+    """True for rows that change the opposition's score: the +/- buttons, or
+    (format v5 on) a logged opposition shot that scored."""
+    shot = (events["event_type"] == "opp_shot") & events["outcome"].isin(SCORE_OUTCOMES)
+    return (events["event_type"] == "opp_score") | shot
+
+
+def opp_points(events: pd.DataFrame) -> pd.Series:
+    """Points each row adds to the opposition's score (a - tap is negative, other rows 0)."""
+    pts = events["outcome"].map(SCORE_VALUES).fillna(0) * pd.to_numeric(events["delta"], errors="coerce").fillna(1)
+    return pts.where(is_opp_score(events), 0).astype(int)
+
+
+def drop_unreliable(events: pd.DataFrame) -> pd.DataFrame:
+    """Leave out "not confident" rows. An opposition shot that scored is kept as
+    a plain score: the spot is in doubt, the scoreboard isn't."""
+    keep_score = (events["unreliable"] == 1) & (events["event_type"] == "opp_shot") & is_opp_score(events)
+    out = events[(events["unreliable"] == 0) | keep_score].copy()
+    out.loc[keep_score, ["event_type", "delta", "unreliable"]] = ["opp_score", 1, 0]
+    out.loc[keep_score, ["x", "y"]] = math.nan
+    return out
 
 def wilson(k: int, n: int, z: float = 1.96) -> tuple[float, float]:
     """95% interval for a proportion k/n (better than +/- for small n)."""
@@ -243,8 +278,7 @@ def attack_funnel(events: pd.DataFrame, matches: pd.DataFrame) -> pd.DataFrame:
         scores = int(a["outcome"].isin(SCORE_OUTCOMES).sum())
         tos = int((a["outcome"] == "turnover").sum())
         pts = int(a["outcome"].map(SCORE_VALUES).fillna(0).sum())
-        opp = events[(events["match_id"] == m.match_id) & (events["event_type"] == "opp_score")]
-        opp_pts = int((opp["outcome"].map(SCORE_VALUES).fillna(0) * opp["delta"].fillna(1)).sum())
+        opp_pts = int(opp_points(events[events["match_id"] == m.match_id]).sum())
         conv_lo, conv_hi = wilson(scores, n)
         rows.append({"match_id": m.match_id, "date": m.date, "opposition": m.opposition, "competition": m.competition,
                      "attacks": n, "shots": shots, "scores": scores, "turnovers": tos,
