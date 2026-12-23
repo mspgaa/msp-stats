@@ -1,6 +1,6 @@
 # Match and season analysis (laptop)
 
-Three scripts read the iPad's **Full match data** `.zip` exports (events CSV + header JSON, data format v2 to v4):
+Three scripts read the iPad's **Full match data** `.zip` exports (events CSV + header JSON, data format v2 to v8):
 
 | Script | Makes | When |
 |---|---|---|
@@ -67,6 +67,8 @@ Opens in any browser from `C:\MSP\matches\match-reports\`. The other matches in 
   $xP_{\text{zone}} = \dfrac{\text{points} + k\,\bar{p}}{\text{shots} + k}$, with $k = 5$ and $\bar{p}$ = overall points per shot.
 - **95% range** uses the Wilson interval, which behaves well for small counts. If two matches' ranges overlap, the difference may just be luck.
 - Zones or kickout cells with **under 8 events are striped**: too few to judge.
+- The opposition's score adds the +/− buttons and their logged shots that scored (format v5 on).
+- A file from a newer app than the scripts know is skipped with a warning: pull the latest code.
 - Deleted events are skipped. If a match was exported twice, the newest export wins.
 
 ## Files
