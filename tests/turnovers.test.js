@@ -72,6 +72,6 @@ test('"No player" turnovers: real answer, not flagged as missing; cleared when a
   assert.deepEqual(missingDetails(c), []);
   assert.deepEqual(missingDetails(b), ['player']);
   const names = turnoverReport(log, [1]).players.map((p) => p.name).sort();
-  assert.deepEqual(names, ['No player', 'Unsure']);
+  assert.deepEqual(names, ['No single player', 'Unsure']);
   assert.equal(updateEvent(log, a.id, { player: 6 }, 1)[0].noPlayer, false);
 });
