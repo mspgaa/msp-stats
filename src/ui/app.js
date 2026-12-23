@@ -21,6 +21,7 @@ import { timelineSvg } from './timeline-view.js';
 import { timelineMarks, timelineHalves } from '../stats/timeline.js';
 import { PLACEHOLDER_SQUAD } from '../placeholder-squad.js';
 import { zipFiles } from '../zip.js';
+import { openPdf, clearPdf } from './pdf-view.js';
 import { makeReportPdf, reportFileName } from '../report/pdf.js';
 import { registerOffline, applyUpdateIfSafe } from '../update.js';
 import { afterMotion, enablePressedLook, glide, holdToConfirm, replay, segFor, syncAllSegs } from './motion.js';
@@ -107,7 +108,7 @@ async function boot() {
   // site data that hasn't been used for a while).
   navigator.storage?.persist?.().catch(() => {});
   // Offline copy. A new version only switches in on the main menu with no match open.
-  registerOffline(() => { if (!$('#home').hidden) showHome(); });
+  registerOffline(() => { if (!$('#home').hidden && !$('#pdfView').open) showHome(); });
   let matches = [];
   try {
     matches = await loadMatches();
@@ -752,6 +753,8 @@ function handleHomeClick(b) {
   else if (b.id === 'goSeason') showSeason();
   else if (d.home !== undefined) showHome();
   else if (d.past) openPast(d.past);
+  else if (d.openFile !== undefined) { if (S.exportFile?.data) openPdf($('#pdfView'), S.exportFile); }
+  else if (d.closePdf !== undefined) $('#pdfView').close();
   else if (S.sheet?.kind === 'past' && d.pickFile) prepareFile(d.pickFile);
   else if (S.sheet?.kind === 'past' && d.saveFile !== undefined) saveFile();
   else if (S.sheet?.kind === 'past' && d.close !== undefined) { closeSheet(); refreshMenu(); }
@@ -1391,7 +1394,7 @@ function askHow(id) {
 // Edit sheet: "No player" for a turnover nobody is credited/blamed for.
 function noPlayerChip(ev) {
   if (!howOptions(ev.type, ev.outcome)) return '';
-  return `<div class="chips"><button class="chip ${ev.noPlayer ? 'on' : ''}" data-set-noplayer>No player</button></div>`;
+  return `<div class="chips"><button class="chip ${ev.noPlayer ? 'on' : ''}" data-set-noplayer>No single player</button></div>`;
 }
 
 // "How" buttons in the edit sheet (tap again to clear).
@@ -1626,14 +1629,14 @@ function renderSheetBody() {
     const noun = ev.type === 'turnover' ? 'turnover' : def.score ? 'score' : def.shot ? 'shot' : 'attack';
     const ask = ev.type === 'turnover' ? (ev.outcome === 'won' ? 'Who won the ball back?' : 'Who lost the ball?')
       : def.score ? `Who scored the ${esc(what)}?` : def.shot ? `Who took the shot? (${esc(what)})` : 'Who had the ball? (turnover)';
-    // Turnovers: "No player" is a real answer (their stray kick, a free, a
-    // miskick out), picked together with the reason in ONE tap (JJ 2026-12-22).
-    const opts = howOptions(ev.type, ev.outcome);
-    const none = opts ? `<div class="no-player"><span class="q">No player<small>tap why</small></span>${Object.entries(opts).map(([k, v]) => `<button data-scorer-none="${k}">${v.label}</button>`).join('')}</div>` : '';
+    // Turnovers: "No single player" is a real answer (their stray kick, a
+    // free, a miskick out). Plain button; the How? strip follows, same as
+    // after picking a player (JJ 2026-12-23).
+    const none = howOptions(ev.type, ev.outcome) ? '<button data-scorer-none>No single player</button>' : '';
     d.innerHTML = `<h2>${ask}</h2>
       <p class="muted">Players on the pitch now. <b>Unsure</b> = someone did, but you don't know who: kept and listed at half time to fix.</p>
-      <div class="formation scorer-pick">${rows}</div>${none}
-      <div class="row end"><button class="danger" data-scorer-cancel>Cancel ${noun}</button><button data-scorer-skip>Unsure</button></div>`;
+      <div class="formation scorer-pick">${rows}</div>
+      <div class="row end"><button class="danger" data-scorer-cancel>Cancel ${noun}</button>${none}<button data-scorer-skip>Unsure</button></div>`;
   } else if (sh.kind === 'list') {
     const title = sh.id === 'venue' ? 'Venues' : 'Opposition teams';
     d.innerHTML = `<h2>${title} (${S.lists[sh.id].length})</h2>
@@ -1660,7 +1663,7 @@ function renderSheetBody() {
     const pick = (kind, title, sub) => `<button class="${S.exportFile?.kind === kind ? 'on' : ''}" data-pick-file="${kind}"><b>${title}</b><small>${sub}</small></button>`;
     // Back button at the top too (JJ, 2026-12-13: needed a way out of Export).
     d.innerHTML = `<div class="sheet-head"><button class="back" data-close>‹ Back to match</button><h2>Export</h2></div>
-      <p class="muted">1. Pick what to save. 2. Tap <b>Save file</b>.</p>
+      <p class="muted">1. Pick a file. 2. <b>Open</b> the report here, or <b>Save file</b> to keep or send it.</p>
       <div class="export-list">
         ${pick('half', 'Half-time report', 'PDF for the manager, 1st half')}
         ${pick('full', 'Full-time report', 'PDF for the manager, whole match')}
@@ -1689,7 +1692,7 @@ function helpHtml() {
     <p>${sw('neutral', 'Turnover')} <b>grey</b>: our attack ended because we lost the ball. Ends the attack.</p>
     <p>${sw('score', 'T/O won')} <b>green</b>: we won the ball back from ${t} in open play (tackle, interception, loose ball). Not kickouts.</p>
     <p>${sw('miss', 'T/O lost')} <b>red</b>: we lost the ball <b>before</b> an attack started (inside our own ${CONFIG.ATTACK_START_LINE_M}). Never for a lost attack, or it counts twice.</p>
-    <p class="muted">A free given away in possession is a turnover. Don't know who? <b>Unsure</b>. Nobody to credit (stray kick, free, miskick out)? Tap the reason under <b>No player</b>. After a player, optional <b>How?</b> buttons show for ${CONFIG.TO_HOW_WINDOW_MS / 1000} s.</p>
+    <p class="muted">A free given away in possession is a turnover. Don't know who? <b>Unsure</b>. Nobody to credit (stray kick, free, miskick out)? <b>No single player</b>. After a player, optional <b>How?</b> buttons show for ${CONFIG.TO_HOW_WINDOW_MS / 1000} s.</p>
     </div><div>
     <h3>Kickouts</h3>
     <p>Tap where it landed, then who won it.</p>
@@ -1807,7 +1810,7 @@ function saveBoxHtml() {
   if (f.status === 'making') return `<div class="save-box muted making">Making the ${label.toLowerCase()}…</div>`;
   if (f.status === 'error') return `<div class="save-box bad">Could not make the ${label.toLowerCase()}: ${esc(f.message)}</div>`;
   const note = {
-    ready: 'Opens the iPad save menu: pick <b>Save to Files</b> (iCloud Drive or OneDrive), AirDrop, Mail…',
+    ready: '<b>Save file</b> opens the iPad save menu: pick <b>Save to Files</b> (iCloud Drive or OneDrive), AirDrop, Mail…',
     saved: '✓ Saved. Pick another file above, or Close.',
     downloaded: '✓ Sent to your Downloads folder.',
     cancelled: 'Not saved (menu closed). Tap Save file to try again.',
@@ -1815,7 +1818,8 @@ function saveBoxHtml() {
   }[f.status];
   return `<div class="save-box ${f.status === 'saved' || f.status === 'downloaded' ? 'good' : ''}">
     <div class="save-name">${esc(f.name)}</div>
-    <button class="primary big" data-save-file>Save file…</button>
+    <div class="row">${f.kind === 'zip' ? '' : '<button class="primary big" data-open-file>Open</button>'}
+    <button class="${f.kind === 'zip' ? 'primary ' : ''}big" data-save-file>Save file…</button></div>
     <small>${S.net === 'offline' && f.status !== 'saved' && f.status !== 'downloaded' ? netWarnHtml() : note}</small></div>`;
 }
 
@@ -2043,10 +2047,10 @@ document.addEventListener('click', (e) => {
     const id = S.sheet.id;
     closeSheet();
     if (byId(id)) { patchEvent(id, { player: n, playerId: playerIdFor(n) }); askHow(id); }
-  } else if (d.scorerNone && S.sheet?.kind === 'scorer') {
+  } else if (d.scorerNone !== undefined && S.sheet?.kind === 'scorer') {
     const id = S.sheet.id;
     closeSheet();
-    if (byId(id)) patchEvent(id, { player: null, playerId: null, noPlayer: true, how: d.scorerNone });
+    if (byId(id)) { patchEvent(id, { player: null, playerId: null, noPlayer: true }); askHow(id); }
   } else if (d.scorerSkip !== undefined) { const id = S.sheet?.kind === 'scorer' ? S.sheet.id : null; closeSheet(); if (id) askHow(id);
   } else if (d.scorerCancel !== undefined && S.sheet?.kind === 'scorer') { const id = S.sheet.id; closeSheet(); if (byId(id)) removeEvent(id);
   } else if (d.pickFile) { prepareFile(d.pickFile);
@@ -2083,6 +2087,7 @@ document.addEventListener('change', (e) => {
   else if (e.target.dataset.setFree !== undefined && S.sheet?.kind === 'edit') patchEvent(S.sheet.id, { fromFree: e.target.checked });
 });
 
+$('#pdfView').addEventListener('close', (e) => clearPdf(e.target));
 $('#sheet').addEventListener('close', () => {
   S.sheet = null;
   S.notesOpen = false;

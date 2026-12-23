@@ -42,12 +42,14 @@ await at(4); await click(page, '[data-field-player="12"]'); await click(page, '[
 await page.clock.fastForward(10500); el += 10500;
 check('how buttons time out', await page.locator('[data-to-how]').count(), 0);
 
-// 4b. No player (JJ 2026-12-22): T/O won from their stray kick = one tap in the sheet.
+// 4b. No single player (JJ 2026-12-23): plain button, then the How? strip as after a player.
 await at(4.5); await click(page, '[data-to="won"]');
-check('player sheet offers No player + why', await page.locator('#sheet [data-scorer-none]').allInnerTexts(), ['Tackle / block', 'Their error', 'Free / sideline']);
+check('sheet buttons', await page.locator('#sheet .row.end button').allInnerTexts(), ['Cancel turnover', 'No single player', 'Unsure']);
 await page.waitForTimeout(600); await page.screenshot({ path: '/tmp/to-noplayer-sheet.png' });
-await click(page, '#sheet [data-scorer-none="error"]');
-check('no how strip after No player', await page.locator('[data-to-how]').count(), 0);
+await click(page, '#sheet [data-scorer-none]');
+check('how strip after No single player', (await hows()).length, 3);
+await page.screenshot({ path: '/tmp/to-noplayer-how.png' });
+await click(page, '[data-to-how="error"]');
 check('last event: No player, their error', (await last()).includes('No player · Turnover won (their error)'), true);
 
 // 5. Another attack turnover, typed then changed in the edit sheet.
