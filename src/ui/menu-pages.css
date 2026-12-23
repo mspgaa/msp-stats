@@ -1,0 +1,70 @@
+/* Menu pages: Home, Season overview, Players, profile (JJ, 2026-12-23).
+   Loaded after look.css. Sized for the 1180 x 688 iPad view. */
+@media (min-width: 761px) { body.with-side { grid-template-columns: 240px minmax(0, 1fr); } }
+.pane { padding: max(20px, env(safe-area-inset-top)) max(28px, env(safe-area-inset-right)) calc(16px + var(--safe-b)) 28px; }
+.pane > * { max-width: none; }
+.pane-head { margin-bottom: 14px; padding-bottom: 10px; }
+.pane h3 { text-transform: none; letter-spacing: 0; font-size: 15px; }
+.row-head .back { flex: none; }
+.row-head .seg.sel { min-width: 0; }
+
+.two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 28px; }
+.two > div > h3:first-child, .two > div > div:first-child > h3:first-child { margin-top: 0; }
+.kpis { margin-bottom: 14px; }
+.kpis.k2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.kpis.k4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.kpis.k5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.pane .kpi { padding: 8px 12px; }
+.pane .kpi b { font-size: 24px; line-height: 1.2; }
+.pane .kpi small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Home */
+.last-match p { margin: 4px 0; }
+.last-match .res, .form .res { display: inline-grid; place-items: center; }
+.last-match strong { display: block; margin: 4px 0 10px; font-size: 32px; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+.last-match strong small { font-size: 17px; font-weight: 500; color: var(--muted); letter-spacing: 0; }
+.form { display: flex; align-items: center; gap: 4px; height: 29px; }
+#homeMatches .group { margin-bottom: 8px; }
+.group .match-row { grid-template-columns: 24px minmax(0, 1fr) auto; border-left: 0; border-right: 0; text-align: left; }
+.show-all { min-height: 44px; }
+
+/* Tables you can tap */
+.tap tr[data-profile], .tap tr[data-past] { cursor: pointer; }
+.tap tr[data-profile]:active, .tap tr[data-past]:active { background: var(--fill); }
+.tap tr[data-profile] th { font-weight: 650; height: 40px; }
+.pane .stats-table tr:first-child th { text-transform: none; letter-spacing: 0; font-size: 13px; }
+.stats-table th.l, .stats-table td.l { text-align: left; }
+
+/* Players: same column widths in every section, so they line up */
+.plist { table-layout: fixed; }
+.plist th:first-child { width: 30%; }
+.plist th.l { width: 17%; }
+.ptabs { margin-bottom: 14px; }
+.ptabs small { margin-left: 3px; font-weight: 500; opacity: .65; }
+.ptag { display: inline-block; margin-right: 5px; padding: 2px 6px; background: var(--fill); font-style: normal; font-size: 12.5px; font-weight: 700; }
+.tag-set { display: flex; gap: 4px; }
+.tag-set button { flex: 1; min-width: 48px; min-height: 40px; padding: 0 6px; border: 1px solid #cfcfca; background: #fff; color: var(--muted); font-size: 13px; font-weight: 700; }
+.tag-set button.on { background: var(--ink); border-color: var(--ink); color: #fff; }
+.sq-row { grid-template-columns: 64px minmax(0, 1fr) 208px 44px; }
+
+/* Profile */
+.profile { gap: 24px; }
+.map-head { display: flex; align-items: center; gap: 12px; margin-bottom: 6px; padding-bottom: 4px; border-bottom: 1px solid var(--rule); }
+.map-head h3 { flex: 1; margin: 0; padding: 0; border: 0; }
+.map-head .seg.sel, .map-head .seg.sel button { min-height: 34px; font-size: 13.5px; }
+#playerPitch { max-width: 340px; margin: 0 auto; padding: 0; }
+.facts { display: grid; grid-template-columns: 112px minmax(0, 1fr); margin: 8px 0 0; font-size: 14px; }
+.facts dt, .facts dd { margin: 0; padding: 5px 0; border-bottom: 1px solid var(--line); }
+.facts dt { color: var(--muted); }
+.facts dd span { display: inline-block; margin-right: 14px; }
+.dense th { white-space: nowrap; }
+.dense th, .dense td { padding: 5px 7px; font-size: 14px; }
+.dense th b { margin-left: 3px; }
+.dense th small { color: var(--muted); }
+.dense .cm { display: inline-block; margin-left: 5px; vertical-align: -2px; }
+
+@media (max-width: 760px) {
+  .two { grid-template-columns: minmax(0, 1fr); }
+  .kpis.k4, .kpis.k5 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .row-head { flex-wrap: wrap; }
+}
