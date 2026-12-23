@@ -8,7 +8,7 @@
 // VERSION is a hash of every file below. `npm run sw` recomputes it; the
 // tests fail if you forget, so the iPad can never keep a stale copy.
 
-const VERSION = 'v-1d2dd46e5995';
+const VERSION = 'v-636de15cd1a2';
 const CACHE = `msp-stats-${VERSION}`;
 
 // Every file the app needs, relative to this file. Kept in step by a test.
@@ -55,12 +55,15 @@ const FILES = [
   'src/ui/menu-pages.js',
   'src/ui/motion.css',
   'src/ui/motion.js',
+  'src/ui/pdf-view.js',
   'src/ui/pitch-view.js',
   'src/ui/styles.css',
   'src/ui/timeline-view.js',
   'src/update.js',
   'src/zip.js',
   'vendor/jspdf/jspdf.umd.min.js',
+  'vendor/pdfjs/pdf.min.js',
+  'vendor/pdfjs/pdf.worker.min.js',
 ];
 
 self.addEventListener('install', (e) => {

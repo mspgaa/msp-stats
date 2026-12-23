@@ -21,6 +21,7 @@ import { timelineSvg } from './timeline-view.js';
 import { timelineMarks, timelineHalves } from '../stats/timeline.js';
 import { PLACEHOLDER_SQUAD } from '../placeholder-squad.js';
 import { zipFiles } from '../zip.js';
+import { openPdf, clearPdf } from './pdf-view.js';
 import { makeReportPdf, reportFileName } from '../report/pdf.js';
 import { registerOffline, applyUpdateIfSafe } from '../update.js';
 import { afterMotion, enablePressedLook, glide, holdToConfirm, replay, segFor, syncAllSegs } from './motion.js';
@@ -107,7 +108,7 @@ async function boot() {
   // site data that hasn't been used for a while).
   navigator.storage?.persist?.().catch(() => {});
   // Offline copy. A new version only switches in on the main menu with no match open.
-  registerOffline(() => { if (!$('#home').hidden) showHome(); });
+  registerOffline(() => { if (!$('#home').hidden && !$('#pdfView').open) showHome(); });
   let matches = [];
   try {
     matches = await loadMatches();
@@ -752,6 +753,8 @@ function handleHomeClick(b) {
   else if (b.id === 'goSeason') showSeason();
   else if (d.home !== undefined) showHome();
   else if (d.past) openPast(d.past);
+  else if (d.openFile !== undefined) { if (S.exportFile?.data) openPdf($('#pdfView'), S.exportFile); }
+  else if (d.closePdf !== undefined) $('#pdfView').close();
   else if (S.sheet?.kind === 'past' && d.pickFile) prepareFile(d.pickFile);
   else if (S.sheet?.kind === 'past' && d.saveFile !== undefined) saveFile();
   else if (S.sheet?.kind === 'past' && d.close !== undefined) { closeSheet(); refreshMenu(); }
@@ -1660,7 +1663,7 @@ function renderSheetBody() {
     const pick = (kind, title, sub) => `<button class="${S.exportFile?.kind === kind ? 'on' : ''}" data-pick-file="${kind}"><b>${title}</b><small>${sub}</small></button>`;
     // Back button at the top too (JJ, 2026-12-13: needed a way out of Export).
     d.innerHTML = `<div class="sheet-head"><button class="back" data-close>‹ Back to match</button><h2>Export</h2></div>
-      <p class="muted">1. Pick what to save. 2. Tap <b>Save file</b>.</p>
+      <p class="muted">1. Pick a file. 2. <b>Open</b> the report here, or <b>Save file</b> to keep or send it.</p>
       <div class="export-list">
         ${pick('half', 'Half-time report', 'PDF for the manager, 1st half')}
         ${pick('full', 'Full-time report', 'PDF for the manager, whole match')}
@@ -1807,7 +1810,7 @@ function saveBoxHtml() {
   if (f.status === 'making') return `<div class="save-box muted making">Making the ${label.toLowerCase()}…</div>`;
   if (f.status === 'error') return `<div class="save-box bad">Could not make the ${label.toLowerCase()}: ${esc(f.message)}</div>`;
   const note = {
-    ready: 'Opens the iPad save menu: pick <b>Save to Files</b> (iCloud Drive or OneDrive), AirDrop, Mail…',
+    ready: '<b>Save file</b> opens the iPad save menu: pick <b>Save to Files</b> (iCloud Drive or OneDrive), AirDrop, Mail…',
     saved: '✓ Saved. Pick another file above, or Close.',
     downloaded: '✓ Sent to your Downloads folder.',
     cancelled: 'Not saved (menu closed). Tap Save file to try again.',
@@ -1815,7 +1818,8 @@ function saveBoxHtml() {
   }[f.status];
   return `<div class="save-box ${f.status === 'saved' || f.status === 'downloaded' ? 'good' : ''}">
     <div class="save-name">${esc(f.name)}</div>
-    <button class="primary big" data-save-file>Save file…</button>
+    <div class="row">${f.kind === 'zip' ? '' : '<button class="primary big" data-open-file>Open</button>'}
+    <button class="${f.kind === 'zip' ? 'primary ' : ''}big" data-save-file>Save file…</button></div>
     <small>${S.net === 'offline' && f.status !== 'saved' && f.status !== 'downloaded' ? netWarnHtml() : note}</small></div>`;
 }
 
@@ -2083,6 +2087,7 @@ document.addEventListener('change', (e) => {
   else if (e.target.dataset.setFree !== undefined && S.sheet?.kind === 'edit') patchEvent(S.sheet.id, { fromFree: e.target.checked });
 });
 
+$('#pdfView').addEventListener('close', (e) => clearPdf(e.target));
 $('#sheet').addEventListener('close', () => {
   S.sheet = null;
   S.notesOpen = false;
