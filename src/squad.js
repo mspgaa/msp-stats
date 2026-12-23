@@ -6,7 +6,33 @@ import { activeEvents, sortEvents } from './log.js';
 // Player buttons are laid out like the team sheet, top to bottom.
 export const FORMATION_ROWS = [[1], [2, 3, 4], [5, 6, 7], [8, 9], [10, 11, 12], [13, 14, 15]];
 
-const POSITIONS = /^(gk|gkp|fb|hb|mf|mid|hf|ff|df|def|fw|fwd|cb|wb|cf|chb|chf|cfb|cff|sub)$/i;
+const POSITIONS = /^(gk|gkp|fb|hb|mf|mid|hf|ff|df|def|fw|fwd|for|cb|wb|cf|chb|chf|cfb|cff|sub)$/i;
+
+// Position tags (JJ, 2026-12-23): a player can have more than one, e.g. MID FOR.
+// They live in the player's position text, so old lists ("CHB", "FF") already work.
+export const POSITION_TAGS = Object.freeze(['GK', 'DEF', 'MID', 'FOR']);
+const TAG_OF = Object.freeze({
+  gk: 'GK', gkp: 'GK',
+  fb: 'DEF', hb: 'DEF', df: 'DEF', def: 'DEF', cb: 'DEF', wb: 'DEF', chb: 'DEF', cfb: 'DEF',
+  mf: 'MID', mid: 'MID',
+  hf: 'FOR', ff: 'FOR', fw: 'FOR', fwd: 'FOR', for: 'FOR', cf: 'FOR', chf: 'FOR', cff: 'FOR',
+});
+
+// "MID FOR" -> ['MID', 'FOR'], "CHB" -> ['DEF'], "SUB" or empty -> []
+export function positionTags(position) {
+  const words = String(position ?? '').toLowerCase().split(/[^a-z]+/);
+  const tags = new Set(words.map((w) => TAG_OF[w]).filter(Boolean));
+  return POSITION_TAGS.filter((t) => tags.has(t));
+}
+
+// Add or remove one tag; returns the new position text.
+export function togglePositionTag(position, tag) {
+  const tags = new Set(positionTags(position));
+  if (tags.has(tag)) tags.delete(tag); else tags.add(tag);
+  return POSITION_TAGS.filter((t) => tags.has(t)).join(' ');
+}
+
+const isPositionText = (text) => text.split(/[\s/+&]+/).every((w) => POSITIONS.test(w));
 
 // Turn pasted or imported text into players. One player per line, e.g.
 //   "14, Sean Murphy, FF"   or   "Sean Murphy\t14"   or just   "Sean Murphy"
@@ -17,10 +43,10 @@ export function parseSquadText(text) {
     const parts = raw.split(/[,\t;]/).map((p) => p.trim()).filter(Boolean);
     if (!parts.length || parts.some((p) => /^name$/i.test(p))) continue;
     const numPart = parts.find((p) => /^\d{1,2}$/.test(p));
-    const posPart = parts.find((p) => p !== numPart && POSITIONS.test(p));
-    const name = parts.filter((p) => p !== numPart && p !== posPart).join(' ').replace(/\s+/g, ' ');
+    const posParts = parts.filter((p) => p !== numPart && isPositionText(p));
+    const name = parts.filter((p) => p !== numPart && !posParts.includes(p)).join(' ').replace(/\s+/g, ' ');
     if (!name) continue;
-    players.push({ name, number: numPart ? Number(numPart) : null, position: posPart ? posPart.toUpperCase() : '' });
+    players.push({ name, number: numPart ? Number(numPart) : null, position: posParts.join(' ').toUpperCase() });
   }
   return players;
 }
@@ -33,7 +59,8 @@ export function mergeSquad(squad, incoming, newId) {
     const hit = out.find((p) => p.name.toLowerCase() === inc.name.toLowerCase());
     if (hit) {
       if (inc.number != null) hit.number = inc.number;
-      if (inc.position) hit.position = inc.position;
+      // "SUB" on a match sheet must not wipe the tags a player already has.
+      if (inc.position && (positionTags(inc.position).length || !positionTags(hit.position).length)) hit.position = inc.position;
     } else {
       out.push({ id: newId(), name: inc.name, number: inc.number ?? null, position: inc.position ?? '' });
     }
