@@ -207,7 +207,7 @@ export function turnoverReport(log, halves, lineup = [], tracked = true) {
     else if (ev.type === 'turnover') k = ev.outcome;
     if (!k) continue;
     const key = ev.player ?? (ev.noPlayer ? 'noplayer' : 'none');
-    const r = byPlayer.get(key) ?? { player: ev.player, name: ev.player != null ? nameFor(lineup, ev.player) : ev.noPlayer ? 'No player' : 'Unsure', lost: 0, won: 0 };
+    const r = byPlayer.get(key) ?? { player: ev.player, name: ev.player != null ? nameFor(lineup, ev.player) : ev.noPlayer ? 'No single player' : 'Unsure', lost: 0, won: 0 };
     r[k] += 1;
     byPlayer.set(key, r);
   }

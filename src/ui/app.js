@@ -1391,7 +1391,7 @@ function askHow(id) {
 // Edit sheet: "No player" for a turnover nobody is credited/blamed for.
 function noPlayerChip(ev) {
   if (!howOptions(ev.type, ev.outcome)) return '';
-  return `<div class="chips"><button class="chip ${ev.noPlayer ? 'on' : ''}" data-set-noplayer>No player</button></div>`;
+  return `<div class="chips"><button class="chip ${ev.noPlayer ? 'on' : ''}" data-set-noplayer>No single player</button></div>`;
 }
 
 // "How" buttons in the edit sheet (tap again to clear).
@@ -1626,14 +1626,14 @@ function renderSheetBody() {
     const noun = ev.type === 'turnover' ? 'turnover' : def.score ? 'score' : def.shot ? 'shot' : 'attack';
     const ask = ev.type === 'turnover' ? (ev.outcome === 'won' ? 'Who won the ball back?' : 'Who lost the ball?')
       : def.score ? `Who scored the ${esc(what)}?` : def.shot ? `Who took the shot? (${esc(what)})` : 'Who had the ball? (turnover)';
-    // Turnovers: "No player" is a real answer (their stray kick, a free, a
-    // miskick out), picked together with the reason in ONE tap (JJ 2026-12-22).
-    const opts = howOptions(ev.type, ev.outcome);
-    const none = opts ? `<div class="no-player"><span class="q">No player<small>tap why</small></span>${Object.entries(opts).map(([k, v]) => `<button data-scorer-none="${k}">${v.label}</button>`).join('')}</div>` : '';
+    // Turnovers: "No single player" is a real answer (their stray kick, a
+    // free, a miskick out). Plain button; the How? strip follows, same as
+    // after picking a player (JJ 2026-12-23).
+    const none = howOptions(ev.type, ev.outcome) ? '<button data-scorer-none>No single player</button>' : '';
     d.innerHTML = `<h2>${ask}</h2>
       <p class="muted">Players on the pitch now. <b>Unsure</b> = someone did, but you don't know who: kept and listed at half time to fix.</p>
-      <div class="formation scorer-pick">${rows}</div>${none}
-      <div class="row end"><button class="danger" data-scorer-cancel>Cancel ${noun}</button><button data-scorer-skip>Unsure</button></div>`;
+      <div class="formation scorer-pick">${rows}</div>
+      <div class="row end"><button class="danger" data-scorer-cancel>Cancel ${noun}</button>${none}<button data-scorer-skip>Unsure</button></div>`;
   } else if (sh.kind === 'list') {
     const title = sh.id === 'venue' ? 'Venues' : 'Opposition teams';
     d.innerHTML = `<h2>${title} (${S.lists[sh.id].length})</h2>
@@ -1689,7 +1689,7 @@ function helpHtml() {
     <p>${sw('neutral', 'Turnover')} <b>grey</b>: our attack ended because we lost the ball. Ends the attack.</p>
     <p>${sw('score', 'T/O won')} <b>green</b>: we won the ball back from ${t} in open play (tackle, interception, loose ball). Not kickouts.</p>
     <p>${sw('miss', 'T/O lost')} <b>red</b>: we lost the ball <b>before</b> an attack started (inside our own ${CONFIG.ATTACK_START_LINE_M}). Never for a lost attack, or it counts twice.</p>
-    <p class="muted">A free given away in possession is a turnover. Don't know who? <b>Unsure</b>. Nobody to credit (stray kick, free, miskick out)? Tap the reason under <b>No player</b>. After a player, optional <b>How?</b> buttons show for ${CONFIG.TO_HOW_WINDOW_MS / 1000} s.</p>
+    <p class="muted">A free given away in possession is a turnover. Don't know who? <b>Unsure</b>. Nobody to credit (stray kick, free, miskick out)? <b>No single player</b>. After a player, optional <b>How?</b> buttons show for ${CONFIG.TO_HOW_WINDOW_MS / 1000} s.</p>
     </div><div>
     <h3>Kickouts</h3>
     <p>Tap where it landed, then who won it.</p>
@@ -2043,10 +2043,10 @@ document.addEventListener('click', (e) => {
     const id = S.sheet.id;
     closeSheet();
     if (byId(id)) { patchEvent(id, { player: n, playerId: playerIdFor(n) }); askHow(id); }
-  } else if (d.scorerNone && S.sheet?.kind === 'scorer') {
+  } else if (d.scorerNone !== undefined && S.sheet?.kind === 'scorer') {
     const id = S.sheet.id;
     closeSheet();
-    if (byId(id)) patchEvent(id, { player: null, playerId: null, noPlayer: true, how: d.scorerNone });
+    if (byId(id)) { patchEvent(id, { player: null, playerId: null, noPlayer: true }); askHow(id); }
   } else if (d.scorerSkip !== undefined) { const id = S.sheet?.kind === 'scorer' ? S.sheet.id : null; closeSheet(); if (id) askHow(id);
   } else if (d.scorerCancel !== undefined && S.sheet?.kind === 'scorer') { const id = S.sheet.id; closeSheet(); if (byId(id)) removeEvent(id);
   } else if (d.pickFile) { prepareFile(d.pickFile);
