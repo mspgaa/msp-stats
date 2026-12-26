@@ -42,6 +42,17 @@ for (let m = 0; m < nMatches; m++) {
   const form = 0.85 + m * 0.025; // team slowly improves over the season
   const oppStrength = 0.9 + rand() * 0.3;
   const trackTurnovers = m % 2 === 1;
+  const trackOppShots = m > 0; // the first match uses the +/- buttons only, like an older file
+  const howOf = (pairs) => (m > 0 && rand() < 0.8 ? weighted(pairs) : null); // optional tap, sometimes skipped
+  const LOST = [['error', 4], ['forced', 4], ['free', 2], ['sideline', 1]];
+  const WON = [['forced', 4], ['error', 4], ['free', 2]];
+  // One of their shots, stored near y = 0 (our goal).
+  const oppShot = (outcome) => {
+    const fromFree = rand() < 0.3;
+    const dist = outcome === 'two_point' ? 40 + rand() * 6 : outcome === 'goal' ? 5 + rand() * 10 : 12 + rand() * 27;
+    const ang = (rand() - 0.5) * 1.6;
+    return { type: 'opp_shot', outcome, x: W / 2 + dist * Math.sin(ang), y: dist * Math.cos(ang), fromFree: outcome !== 'goal' && fromFree };
+  };
   const log = [];
   let seq = 0;
   const add = (half, t, fields) => {
@@ -100,12 +111,12 @@ for (let m = 0; m < nMatches; m++) {
       if (ball === 'ours') {
         t += 15 + rand() * 50;
         if (rand() < 0.18) { // lost it before crossing the 45: not an attack
-          if (trackTurnovers) { const n = ourPlayer({ 2: 1, 3: 1, 4: 1, 5: 2, 6: 2, 7: 2, 8: 2, 9: 2 }); add(half, t, { type: 'turnover', outcome: 'lost', player: n, playerId: pidOf(n) }); }
+          if (trackTurnovers) { const n = ourPlayer({ 2: 1, 3: 1, 4: 1, 5: 2, 6: 2, 7: 2, 8: 2, 9: 2 }); add(half, t, { type: 'turnover', outcome: 'lost', player: n, playerId: pidOf(n), how: howOf(LOST) }); }
           ball = 'theirs'; continue;
         }
         const player = ourPlayer(ATTACK_WEIGHT);
         if (rand() < 0.2 / form + (late ? 0.06 : 0)) {
-          add(half, t, { type: 'attack', outcome: 'turnover', player, playerId: pidOf(player) });
+          add(half, t, { type: 'attack', outcome: 'turnover', player, playerId: pidOf(player), how: howOf(LOST) });
           ball = 'theirs'; continue;
         }
         const fromFree = rand() < 0.22;
@@ -127,12 +138,14 @@ for (let m = 0; m < nMatches; m++) {
         const r = rand();
         const pScore = 0.3 * oppStrength + (late ? 0.03 : 0);
         if (r < pScore) {
-          add(half, t, { type: 'opp_score', outcome: weighted([['point', 8], ['goal', 1], ['two_point', 1]]), team: 'theirs', delta: 1 });
+          const outcome = weighted([['point', 8], ['goal', 1], ['two_point', 1]]);
+          add(half, t, trackOppShots ? oppShot(outcome) : { type: 'opp_score', outcome, team: 'theirs', delta: 1 });
           pendingKo = 'ours';
         } else if (r < pScore + 0.2) {
+          if (trackOppShots) add(half, t, oppShot('wide'));
           pendingKo = 'ours'; // their wide
         } else {
-          if (trackTurnovers && rand() < 0.7) { const n = ourPlayer({ 2: 2, 3: 2, 4: 2, 5: 2, 6: 2, 7: 2, 8: 1, 9: 1 }); add(half, t, { type: 'turnover', outcome: 'won', player: n, playerId: pidOf(n) }); }
+          if (trackTurnovers && rand() < 0.7) { const n = ourPlayer({ 2: 2, 3: 2, 4: 2, 5: 2, 6: 2, 7: 2, 8: 1, 9: 1 }); add(half, t, { type: 'turnover', outcome: 'won', player: n, playerId: pidOf(n), how: howOf(WON) }); }
           ball = 'ours';
         }
       }
@@ -149,7 +162,7 @@ for (let m = 0; m < nMatches; m++) {
   const meta = {
     id: matchId, opposition, date: date.toISOString().slice(0, 10), venue: m % 2 ? 'Away' : 'Mick Neville Park',
     competition: m % 4 === 3 ? 'Championship' : 'League', camera: 'stand_side',
-    tracked: { attacks: true, shots: true, kickouts_ours: true, kickouts_theirs: true, player_on_attacks: true, turnovers: trackTurnovers },
+    tracked: { attacks: true, shots: true, kickouts_ours: true, kickouts_theirs: true, opp_shots: trackOppShots, player_on_attacks: true, turnovers: trackTurnovers },
     unreliable, lineup, createdAt: date.getTime(), clock: { played },
   };
   const slug = `${meta.date}_${opposition.toLowerCase()}`;

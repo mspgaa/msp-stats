@@ -6,6 +6,7 @@ Usage:
 Tables
     matches  one row per match (header fields; tracked / unreliable as JSON text)
     events   one row per event, deleted ones left out, plus t = seconds since throw-in
+             (opp_shot = opposition shots, v5 on: x/y are measured from OUR goal line)
     lineups  match_id, player_id, name, number, role ('start' | 'sub')
 
 Example:
