@@ -91,6 +91,24 @@ def test_opposition_score_adds_buttons_and_their_scored_shots():
     assert len(stats.shots_table(df, matches_df())) == 1  # their shots stay out of our zones
 
 
+def test_opposition_shots_are_turned_round_to_read_like_ours():
+    # 10 m from our goal, on the x=65 side: their left as they attack
+    df = pd.DataFrame([ev(), ev(event_type="opp_shot", team="theirs", outcome="goal", x=65.0, y=10.0)])
+    s = stats.shots_table(df, matches_df(), team="theirs")
+    assert len(s) == 1 and (s.iloc[0].x, s.iloc[0].y) == (20.0, 130.0)
+    assert (s.iloc[0].band, s.iloc[0].side, s.iloc[0].points) == ("20-30m", "left", 3)
+
+
+def test_turnover_how_by_match_keeps_lost_and_won_apart():
+    rows = [ev(outcome="turnover", turnover_how="free"), ev(event_type="turnover", outcome="lost", turnover_how="error"),
+            ev(event_type="turnover", outcome="won", turnover_how="free"), ev(event_type="turnover", outcome="won", turnover_how=None)]
+    lost, won = (stats.turnover_how_by_match(pd.DataFrame(rows), matches_df(), side).iloc[0] for side in ["lost", "won"])
+    assert (lost["Free given away"], lost["Own error"], lost["Not recorded"]) == (1, 1, 0)
+    assert (won["Free / sideline"], won["Not recorded"]) == (1, 1)
+    none = stats.turnover_how_by_match(pd.DataFrame([ev()]), matches_df(), "lost").iloc[0]  # a match with no turnovers
+    assert none["Own error"] == 0
+
+
 def write_export(folder, name, version, rows, exported_at="2027-03-01T18:00:00Z"):
     base = {"data_format_version": version, "match_id": name, "deleted": 0, "unreliable": 0}
     rows = [{**ev(), **base, "event_id": f"e{i}", **r} for i, r in enumerate(rows)]

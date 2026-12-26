@@ -36,6 +36,10 @@ def green_cmap():
     return matplotlib.colors.LinearSegmentedColormap.from_list("g", ["#e0e0e0", "#a5d6a7", GREEN])
 
 
+def red_cmap():
+    return matplotlib.colors.LinearSegmentedColormap.from_list("r", ["#e0e0e0", "#ef9a9a", RED])
+
+
 # ---------- page 1: attack funnel ----------
 
 def page_funnel(pdf, funnel, title):
@@ -79,11 +83,11 @@ def page_funnel(pdf, funnel, title):
 
 # ---------- page 2: shot zones ----------
 
-def draw_zones(ax, rates, shots, source, L=140, W=85):
+def draw_zones(ax, rates, shots, source, L=140, W=85, cmap=None):
     ax.set_aspect("equal")
     ax.set_xlim(0, W); ax.set_ylim(L - 62, L + 1)
     ax.add_patch(Rectangle((0, L - 62), W, 63, color="#e8f5e9", zorder=0))
-    cmap = green_cmap()
+    cmap = cmap or green_cmap()
     r = rates[rates["source"] == source].set_index(["band", "side"])
     angles = {"left": (180, 270 - stats.CENTRAL_DEG), "centre": (270 - stats.CENTRAL_DEG, 270 + stats.CENTRAL_DEG), "right": (270 + stats.CENTRAL_DEG, 360)}
     clip = Rectangle((0, L - 62), W, 62, transform=ax.transData)
@@ -119,6 +123,58 @@ def page_shots(pdf, rates, shots, title):
     fig.text(0.06, 0.05, f"Each zone: scored / shots, shaded by score %. Striped = under {LOW_N} shots, too few to judge. Dashed line = 2-point arc (40 m).\n"
              "Their goal is at the top. Dots: green = score, red ring = miss (wide, short or blocked).", fontsize=8, color=GREY)
     fig.tight_layout(rect=(0, 0.08, 1, 0.95))
+    pdf.savefig(fig); plt.close(fig)
+
+
+def page_opp_shots(pdf, rates, shots, title):
+    fig, axes = plt.subplots(1, 2, figsize=(11.69, 8.27))
+    n = shots["match_id"].nunique()
+    fig.suptitle(f"{title}: where opponents score from ({n} match{'es' if n != 1 else ''} with their shots logged)", fontsize=14, x=0.06, ha="left")
+    for ax, source in zip(axes, ["play", "free"]):
+        if (rates["source"] == source).any():
+            draw_zones(ax, rates, shots, source, cmap=red_cmap())
+        else:
+            ax.axis("off"); ax.set_title(f"From {source}: none logged", fontsize=10)
+    fig.text(0.06, 0.05, f"Each zone: scored / shots, darker red = they score more often. Striped = under {LOW_N} shots, too few to judge. Dashed line = 2-point arc (40 m).\n"
+             "OUR goal is at the top, drawn as they attack it. Dots: green = score, red ring = miss (wide, short or blocked).", fontsize=8, color=GREY)
+    fig.tight_layout(rect=(0, 0.08, 1, 0.95))
+    pdf.savefig(fig); plt.close(fig)
+
+
+# ---------- how turnovers happened ----------
+
+HOW_SHADES = [INK, "#757575", "#bdbdbd", "#e6e6e6"]
+
+
+def page_turnovers(pdf, lost, won, tracked, title):
+    """Stacked bars per match. tracked = per match, were all turnovers logged (not just attacks that ended in one)?"""
+    fig, axes = plt.subplots(2, 1, figsize=(11.69, 8.27))
+    fig.suptitle(f"{title}: how turnovers happened", fontsize=14, x=0.06, ha="left")
+    x = np.arange(len(lost))
+    labels = [f"{d:%d %b}\n{o}{'' if t else ' *'}" for d, o, t in zip(lost["date"], lost["opposition"], tracked)]
+    for ax, df, name in [(axes[0], lost, "Ball lost"), (axes[1], won, "Ball won back")]:
+        kinds = [c for c in df.columns if c not in ("match_id", "date", "opposition")]
+        total = df[kinds].sum()
+        recorded = total.drop(stats.NOT_RECORDED).sum()
+        base = np.zeros(len(df))
+        for i, k in enumerate(kinds):
+            blank = k == stats.NOT_RECORDED
+            share = "" if blank or not recorded else f" ({pct(total[k] / recorded)})"
+            ax.bar(x, df[k], 0.6, bottom=base, color="white" if blank else HOW_SHADES[i], edgecolor=GREY if blank else "white",
+                   hatch="///" if blank else None, lw=0.8, label=f"{k} {total[k]}{share}")
+            for xi, v, b in zip(x, df[k], base):
+                if v and not blank:
+                    ax.text(xi, b + v / 2, str(v), ha="center", va="center", fontsize=7, color="white" if i < 2 else INK)
+            base += df[k].to_numpy()
+        ax.set_title(f"{name}: {int(total.sum())}, reason recorded for {int(recorded)}", fontsize=10, loc="left")
+        ax.set_xticks(x, labels)
+        ax.set_ylim(0, max(base.max(), 1) * 1.3)
+        ax.yaxis.set_major_locator(matplotlib.ticker.MaxNLocator(integer=True))
+        ax.legend(loc="upper left", fontsize=8, frameon=False, ncol=5)
+        ax.spines[["top", "right"]].set_visible(False)
+    fig.text(0.06, 0.02, "% = share of the turnovers with a reason recorded. Lost = attacks that ended in a turnover + balls lost before an attack started.\n"
+             "* turnovers weren't tracked that day, so only attacks that ended in one are counted.", fontsize=8, color=GREY)
+    fig.tight_layout(rect=(0, 0.06, 1, 0.95))
     pdf.savefig(fig); plt.close(fig)
 
 
@@ -226,8 +282,14 @@ def main(argv=None):
     ko_zones = stats.kickout_zones(ko)
     ko_contests = stats.kickout_contests(ko)
 
+    opp_shots = stats.shots_table(events, matches, team="theirs")
+    opp_rates = stats.zone_rates(opp_shots)
+    to_lost, to_won = (stats.turnover_how_by_match(events, matches, side) for side in ["lost", "won"])
+    to_tracked = [bool(t.get("turnovers")) for t in matches["tracked"]]
+
     for name, df in [("attack_funnel", funnel), ("shot_zones", rates), ("shots", shots_xp), ("players_finishing", players),
-                     ("kickout_zones", ko_zones), ("kickout_contests", ko_contests)]:
+                     ("kickout_zones", ko_zones), ("kickout_contests", ko_contests),
+                     ("opp_shot_zones", opp_rates), ("opp_shots", opp_shots), ("turnovers_lost_how", to_lost), ("turnovers_won_how", to_won)]:
         df.to_csv(out / "tables" / f"{name}.csv", index=False)
 
     with PdfPages(out / "season_report.pdf") as pdf:
@@ -235,6 +297,10 @@ def main(argv=None):
         page_shots(pdf, rates, shots, title)
         page_players(pdf, players, title)
         page_kickouts(pdf, ko_zones, ko_contests, title)
+        if len(opp_shots):
+            page_opp_shots(pdf, opp_rates, opp_shots, title)
+        if (to_lost[list(stats.LOST_HOW.values())].sum().sum() + to_won[list(stats.WON_HOW.values())].sum().sum()):
+            page_turnovers(pdf, to_lost, to_won, to_tracked, title)
 
     print(f"{len(matches)} matches, {int(funnel.attacks.sum())} attacks, {len(shots)} shots, {len(ko)} kickouts")
     print(f"Season attack conversion {pct(funnel.scores.sum() / max(funnel.attacks.sum(), 1))}")

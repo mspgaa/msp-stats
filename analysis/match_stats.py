@@ -236,7 +236,19 @@ def numbers_table(m: Match) -> pd.DataFrame:
 
 def shots(m: Match) -> pd.DataFrame:
     e = m.events
-    s = e[(e["event_type"] == "attack") & e["outcome"].isin(SHOT_OUTCOMES)].copy()
+    return _add_shot_details(m, e[(e["event_type"] == "attack") & e["outcome"].isin(SHOT_OUTCOMES)].copy())
+
+
+def opp_shots(m: Match) -> pd.DataFrame:
+    """Their logged shots, turned round so the goal they shot at (ours) is at the top, like our own shots."""
+    e = m.events
+    s = e[e["event_type"] == "opp_shot"].copy()
+    L, W = m.pitch
+    s["x"], s["y"] = W - s["x"], L - s["y"]
+    return _add_shot_details(m, s)
+
+
+def _add_shot_details(m: Match, s: pd.DataFrame) -> pd.DataFrame:
     L, W = m.pitch
     arc = m.header.get("two_point_arc_m") or 40
     s["scored"] = s["outcome"].isin(SCORE_OUTCOMES)
@@ -512,6 +524,18 @@ def turnover_summary(m: Match) -> dict:
     return out
 
 
+def turnover_how(m: Match, side: str) -> pd.DataFrame:
+    """How we lost (side='lost') or won ('won') the ball: count of each kind per half and in total."""
+    t = stats.turnovers(m.events)
+    t = t[t["side"] == side]
+    kinds = [*(stats.LOST_HOW if side == "lost" else stats.WON_HOW).values(), stats.NOT_RECORDED]
+    rows = []
+    for k in kinds:
+        g = t[t["how"] == k]
+        rows.append({"how": k, "halves": [int((g["half"] == h).sum()) for h in m.halves], "total": len(g)})
+    return pd.DataFrame(rows)
+
+
 # ---------- data checks ----------
 
 def data_checks(m: Match, n_deleted: int = 0) -> list[str]:
@@ -525,6 +549,9 @@ def data_checks(m: Match, n_deleted: int = 0) -> list[str]:
     ko = e[e["event_type"] == "kickout"]
     if ko["x"].isna().any():
         notes.append(f"{int(ko['x'].isna().sum())} kickout(s) have no spot: counted, but not in the zones.")
+    opp = e[e["event_type"] == "opp_shot"]
+    if opp["x"].isna().any():
+        notes.append(f"{int(opp['x'].isna().sum())} opposition shot(s) have no spot: counted, but not on the map.")
     att = e[(e["event_type"] == "attack") & ~e["outcome"].isin(SHOT_OUTCOMES)]
     unknown = att["player"].isna() & (att["no_player"].fillna(0) == 0)  # "No single player" is an answer, not a gap
     if m.is_tracked("player_on_attacks") and unknown.any():
@@ -534,7 +561,8 @@ def data_checks(m: Match, n_deleted: int = 0) -> list[str]:
         if halves:
             notes.append(f"Marked NOT CONFIDENT: {stat.replace('_', ' ')} ({', '.join(HALF_LABEL.get(int(h), str(h)) for h in halves)}). "
                          "Shown here, left out of season trends.")
-    for mod, label in [("kickouts_ours", "Our kickouts"), ("kickouts_theirs", "Their kickouts"), ("turnovers", "Turnovers")]:
+    for mod, label in [("kickouts_ours", "Our kickouts"), ("kickouts_theirs", "Their kickouts"), ("opp_shots", "Opposition shots"),
+                       ("turnovers", "Turnovers")]:
         if not m.is_tracked(mod):
             notes.append(f"{label} were not tracked this match (blank means not tracked, not zero).")
     corr = int((e["event_type"].eq("opp_score") & (e["delta"].fillna(1) < 0)).sum())

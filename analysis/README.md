@@ -5,7 +5,7 @@ Three scripts read the iPad's **Full match data** `.zip` exports (events CSV + h
 | Script | Makes | When |
 |---|---|---|
 | `match_report.py` | An after-match report (HTML, prints to a ~6-page A4 PDF) | After every game |
-| `season.py` | A 4-page season PDF + CSV tables | Every few weeks |
+| `season.py` | A season PDF (4 to 6 pages) + CSV tables | Every few weeks |
 | `to_sqlite.py` | One `msp.sqlite` with `matches`, `events`, `lineups` tables | When you want your own SQL |
 
 ## One-time setup (Windows)
@@ -46,6 +46,8 @@ Opens in any browser from `C:\MSP\matches\match-reports\`. The other matches in 
 | How the match went | Score worm with goals, sin-bin spells and a kickout strip; unanswered runs; longest spells without scoring; points for/against in each 10 minutes |
 | Attacks | Funnel per half and per 10-minute spell; by numbers on the pitch (level / man up / man down) |
 | Shooting | Shot map (shape = play/free, fill = score/miss, shirt numbers); play v frees, inside v beyond the arc, points per shot, miss types; by distance; expected points |
+| Opposition shooting | Their shot map and the same tables for their shots (when logged) |
+| Turnovers | How the ball was lost and won back, per half (from the app's optional "How?" tap) |
 | Kickouts | Both maps in the kicker's view with zone counts; clean / breaks / out; short-mid-long; points scored after each kind of kickout (won/lost, ours/theirs) |
 | Players | Minutes (from subs and cards), score, play and free shooting, misses, points v expected, attack turnovers, turnovers won/lost, cards |
 | Subs and cards, against the other matches, data checks | Timeline of subs/cards; this match v every other match; missing details, "not confident" flags, untracked stats |
@@ -60,6 +62,8 @@ Opens in any browser from `C:\MSP\matches\match-reports\`. The other matches in 
 | Where we score from | Season score % by zone (distance × angle), from play and from frees | Which spots should we drill, and which shots should we pass up? |
 | Finishing against expected | Each player's points vs the points an average MSP shooter gets from the same spots | Who finishes well, and who needs shooting work? |
 | Kickouts | Our win % by zone (short/mid/long × left/centre/right), ours and theirs, plus clean/break | Where to aim our kickouts, and where we lose theirs |
+| Where opponents score from | Their score % by zone, play and frees (only if their shots were logged) | Where are we giving up good shots? |
+| How turnovers happened | Lost and won per match, by reason (only if any reason was tapped) | Is it our own errors, contact, or frees? |
 
 ## How the numbers work
 

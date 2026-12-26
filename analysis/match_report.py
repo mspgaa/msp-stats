@@ -74,11 +74,13 @@ def headline(m: ms.Match) -> dict:
     play = sh[sh["source"] == "play"]
     free = sh[sh["source"] == "free"]
     to = ms.turnover_summary(m)
+    opp = ms.opp_shots(m)
     return {"match_id": m.header.get("match_id"), "date": m.header.get("date"), "opposition": m.header.get("opposition"),
             "us": sc["us"]["total"], "them": sc["them"]["total"], **a,
             "play_accuracy": ms.ratio(int(play["scored"].sum()), len(play)), "free_accuracy": ms.ratio(int(free["scored"].sum()), len(free)),
             "ko_kept": ours["kept_pct"] if m.is_tracked("kickouts_ours") else math.nan,
             "their_ko_won": theirs["we_won_pct"] if m.is_tracked("kickouts_theirs") else math.nan,
+            "opp_accuracy": ms.ratio(int(opp["scored"].sum()), len(opp)),
             "to_balance": to["balance"] if to["tracked"] else math.nan}
 
 
@@ -242,7 +244,7 @@ table.players td:nth-child(2),table.players td:nth-child(5),table.players th:nth
 .checks li{margin:2px 0}
 footer{margin-top:30px;border-top:1px solid var(--ink);padding-top:8px;font-size:11px;color:var(--muted)}
 @page{size:A4;margin:12mm}
-@media print{main{padding:0;max-width:none} h2{break-after:avoid} .chart,table,.kpis{break-inside:avoid} .pb{break-before:page}}
+@media print{main{padding:0;max-width:none} h2,h3{break-after:avoid} .chart,table,.kpis{break-inside:avoid} .pb{break-before:page}}
 """
 
 
@@ -263,6 +265,69 @@ def table(headers: list[str], rows: list[list], cls: list[str] | None = None) ->
         c = f' class="{cls[i]}"' if cls and cls[i] else ""
         body += f"<tr{c}>" + "".join(f"<td>{v}</td>" for v in r) + "</tr>"
     return f"<table><thead><tr>{th}</tr></thead><tbody>{body}</tbody></table>"
+
+
+SHOT_KEY = '''<div class="key"><span><i class="dot g"></i>score</span><span><i class="dot r"></i>miss</span><span>circle = from play, square = free</span><span>big black ring = goal</span><span>orange centre = 2-pointer</span><span>small number = shirt</span></div>'''
+
+
+def shooting_tables(sh: pd.DataFrame) -> str:
+    """Shots by type and by distance, for either team's shots."""
+    st_rows = [[esc(r.label), r.shots, r.scores, pct(r.accuracy), r.points, num(r.pts_per_shot, 2), r.wide, r.short, r.blocked]
+               for r in ms.shooting_table(sh).itertuples()]
+    zt_rows = [[esc(r.band), r.source, frac(r.scores, r.shots), pct(r.accuracy), r.points] for r in ms.zone_table(sh).itertuples()]
+    by_distance = '<p class="note">No shot spots.</p>'
+    if zt_rows:
+        by_distance = table(["Distance", "Source", "Scored", "Acc.", "Pts"], zt_rows).replace("<th>Source</th>", '<th class="l">Source</th>')
+        for src in ["play", "free"]:
+            by_distance = by_distance.replace(f"<td>{src}</td>", f'<td class="l">{src}</td>')
+    return f"""{table(["", "Shots", "Scores", "Acc.", "Pts", "Pts/shot", "Wide", "Short", "Blk"], st_rows, [""] * (len(st_rows) - 1) + ["tot"])}
+<h3>By distance from goal</h3>
+<div>{by_distance}</div>"""
+
+
+def opp_shooting_section(m: ms.Match, them: str, avg_accuracy: float | None) -> str:
+    """Where they shot from and how it went. Empty if their shots weren't logged."""
+    sh = ms.opp_shots(m)
+    if sh.empty:
+        return ""
+    L, W = m.pitch
+    arc_m = m.header.get("two_point_arc_m") or 40
+    scored = int(sh["scored"].sum())
+    avg = f" ({vs_avg(0, avg_accuracy)})" if vs_avg(0, avg_accuracy) else ""
+    buttons = int((m.events["event_type"] == "opp_score").sum())
+    extra = " Some of their scores were added with the +/− buttons, so they aren't in this section." if buttons else ""
+    key = SHOT_KEY.replace("<span>small number = shirt</span>", "")
+    return f"""<section class="pb"><h2>{esc(them)} shooting</h2>
+<p>{esc(them)} scored <b>{frac(scored, len(sh))}</b> shots, {pct(ms.ratio(scored, len(sh)))}{avg}. <b>{int((sh['source'] == 'free').sum())}</b> of the {len(sh)} were from frees.</p>
+<div class="chart shotmap">{charts.shot_map(sh, L, W, arc_m)}</div>
+{key}
+{shooting_tables(sh)}
+<p class="note">{TEAM}'s goal at the top, drawn as they attacked it.{extra}</p>
+</section>"""
+
+
+def turnover_section(m: ms.Match) -> str:
+    """How the ball was lost and won, per half."""
+    tracked = m.is_tracked("turnovers")
+    out = ""
+    for side, title in [("lost", f"How {TEAM} lost the ball"), ("won", f"How {TEAM} won it back")]:
+        t = ms.turnover_how(m, side)
+        total = int(t["total"].sum())
+        if not total:
+            continue
+        if t.loc[t["how"] != stats.NOT_RECORDED, "total"].sum() == 0:
+            body = f'<p class="note">{total} logged, but none has a reason recorded.</p>'
+        else:
+            t = t[(t["how"] != stats.NOT_RECORDED) | (t["total"] > 0)]
+            rows = [[esc(r.how), *r.halves, r.total, pct(r.total / total)] for r in t.itertuples()]
+            sums = [sum(r[i + 1] for r in rows) for i in range(len(m.halves))]
+            body = table(["", *[ms.HALF_SHORT[h] for h in m.halves], "Total", "%"], [*rows, ["All", *sums, total, ""]], [""] * len(rows) + ["tot"])
+        out += f"<div><h3>{title}</h3>{body}</div>"
+    if not out:
+        return ""
+    note = "Lost = attacks that ended in a turnover, plus balls lost before an attack started." if tracked else \
+        "Turnovers weren't tracked, so this only counts attacks that ended in one."
+    return f'<section><h2>Turnovers</h2><div class="two">{out}</div><p class="note">{note} The reason is an optional tap in the app.</p></section>'
 
 
 def build_html(m: ms.Match, season: pd.DataFrame | None = None, rates: pd.DataFrame | None = None) -> str:
@@ -353,10 +418,6 @@ def build_html(m: ms.Match, season: pd.DataFrame | None = None, rates: pd.DataFr
 {nt_html}</section>""")
 
     # --- shooting ---
-    st = ms.shooting_table(sh)
-    st_rows = [[esc(r.label), r.shots, r.scores, pct(r.accuracy), r.points, num(r.pts_per_shot, 2), r.wide, r.short, r.blocked] for r in st.itertuples()]
-    zt = ms.zone_table(sh)
-    zt_rows = [[esc(r.band), r.source, frac(r.scores, r.shots), pct(r.accuracy), r.points] for r in zt.itertuples()]
     xp_note = ""
     if sh["xp"].notna().any():
         xp = sh["xp"].sum()
@@ -365,13 +426,13 @@ def build_html(m: ms.Match, season: pd.DataFrame | None = None, rates: pd.DataFr
     arc_m = h.get("two_point_arc_m") or 40
     parts.append(f"""<section><h2>Shooting</h2>
 <div class="chart shotmap">{charts.shot_map(sh, L, W, arc_m)}</div>
-<div class="key"><span><i class="dot g"></i>score</span><span><i class="dot r"></i>miss</span><span>circle = from play, square = free</span><span>big black ring = goal</span><span>orange centre = 2-pointer</span><span>small number = shirt</span></div>
-{table(["", "Shots", "Scores", "Acc.", "Pts", "Pts/shot", "Wide", "Short", "Blk"], st_rows, [""] * (len(st_rows) - 1) + ["tot"])}
-<h3>By distance from goal</h3>
-<div>{table(["Distance", "Source", "Scored", "Acc.", "Pts"], zt_rows).replace("<th>Source</th>", '<th class="l">Source</th>').replace("<td>play</td>", '<td class="l">play</td>').replace("<td>free</td>", '<td class="l">free</td>') if zt_rows else '<p class="note">No shot spots.</p>'}</div>
+{SHOT_KEY}
+{shooting_tables(sh)}
 {xp_note}
 <p class="note">Their goal at the top. Dashed arc = 2-point line ({arc_m:g} m). Points per shot counts a goal as 3 and a 2-pointer as 2, so it's the fairest way to compare shot types.</p>
 </section>""")
+
+    parts.append(opp_shooting_section(m, them, a("opp_accuracy")))
 
     # --- kickouts ---
     ko_html = ""
@@ -403,6 +464,7 @@ def build_html(m: ms.Match, season: pd.DataFrame | None = None, rates: pd.DataFr
 <p class="note">Points scored between that kickout and the next one (a kickout follows every score and wide). An estimate: a turnover in between also counts.</p>
 </section>"""
     parts.append(ko_html)
+    parts.append(turnover_section(m))
 
     # --- players ---
     pt = ms.player_table(m, sh)

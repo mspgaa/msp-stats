@@ -25,6 +25,10 @@ SCORE_OUTCOMES = set(SCORE_VALUES)
 DIST_BANDS = [(0, 20, "0-20m"), (20, 30, "20-30m"), (30, 40, "30-40m"), (40, 999, "40m+")]
 CENTRAL_DEG = 25  # within +/- this angle = "centre"
 SIDES = ["left", "centre", "right"]
+# How a turnover happened (turnover_how, an optional tap): same keys and words as src/events.js.
+LOST_HOW = {"free": "Free given away", "sideline": "Sideline", "error": "Own error", "forced": "Contact / tackle"}
+WON_HOW = {"forced": "Tackle / block", "error": "Their error", "free": "Free / sideline"}
+NOT_RECORDED = "Not recorded"
 SHRINK_K = 5  # zone rate is pulled toward the overall rate as if it had 5 average shots
 
 
@@ -179,11 +183,19 @@ def shot_zone(x: float, y: float, length_m: float = 140, width_m: float = 85) ->
 
 # ---------- 1. shots: zones + expected points ----------
 
-def shots_table(events: pd.DataFrame, matches: pd.DataFrame) -> pd.DataFrame:
-    """One row per shot with zone, points scored and source (play/free)."""
-    s = events[(events["event_type"] == "attack") & events["outcome"].isin(SHOT_OUTCOMES)].copy()
+def shots_table(events: pd.DataFrame, matches: pd.DataFrame, team: str = "ours") -> pd.DataFrame:
+    """One row per shot with zone, points scored and source (play/free).
+
+    team="theirs" gives the opposition's logged shots, turned round so the goal
+    they shot at (ours) is at the top, like our own shots.
+    """
+    kind = "attack" if team == "ours" else "opp_shot"
+    s = events[(events["event_type"] == kind) & events["outcome"].isin(SHOT_OUTCOMES)].copy()
     s = s.dropna(subset=["x", "y"])
     pitch = matches.set_index("match_id")["pitch_m"].to_dict()
+    if team == "theirs":
+        s["x"] = s["match_id"].map(lambda i: pitch[i]["widthM"]) - s["x"]
+        s["y"] = s["match_id"].map(lambda i: pitch[i]["lengthM"]) - s["y"]
     zones = [shot_zone(r.x, r.y, pitch[r.match_id]["lengthM"], pitch[r.match_id]["widthM"]) for r in s.itertuples()]
     s["band"] = [z[0] for z in zones]
     s["side"] = [z[1] for z in zones]
@@ -288,3 +300,31 @@ def attack_funnel(events: pd.DataFrame, matches: pd.DataFrame) -> pd.DataFrame:
                      "turnover_rate": tos / n if n else math.nan,
                      "pts_per_attack": pts / n if n else math.nan})
     return pd.DataFrame(rows)
+
+
+# ---------- 4. how turnovers happened ----------
+
+def turnovers(events: pd.DataFrame) -> pd.DataFrame:
+    """One row per turnover, with side ('lost' | 'won') and how (in words).
+
+    Lost = an attack that ended in a turnover + a turnover lost outside an attack.
+    """
+    lost = ((events["event_type"] == "attack") & (events["outcome"] == "turnover")) | \
+           ((events["event_type"] == "turnover") & (events["outcome"] == "lost"))
+    won = (events["event_type"] == "turnover") & (events["outcome"] == "won")
+    t = events[lost | won].copy()
+    t["side"] = won[lost | won].map({True: "won", False: "lost"})
+    raw = t["turnover_how"] if "turnover_how" in t else pd.Series(None, index=t.index, dtype=object)
+    t["how"] = [(LOST_HOW if side == "lost" else WON_HOW).get(h, NOT_RECORDED) for side, h in zip(t["side"], raw)]
+    return t
+
+
+def turnover_how_by_match(events: pd.DataFrame, matches: pd.DataFrame, side: str) -> pd.DataFrame:
+    """Per match (in date order): how many turnovers of each kind, 'Not recorded' last."""
+    t = turnovers(events)
+    t = t[t["side"] == side]
+    kinds = [*(LOST_HOW if side == "lost" else WON_HOW).values(), NOT_RECORDED]
+    counts = pd.crosstab(t["match_id"], t["how"]) if len(t) else pd.DataFrame()
+    counts = counts.reindex(index=matches["match_id"], columns=kinds, fill_value=0).fillna(0).astype(int)
+    info = matches.set_index("match_id")[["date", "opposition"]]
+    return pd.concat([info, counts], axis=1).reset_index()
