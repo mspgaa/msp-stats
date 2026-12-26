@@ -187,6 +187,12 @@
 
   <dialog id="sheet" class="sheet"></dialog>
 
+  <!-- A PDF report, opened inside the app on top of the Export sheet -->
+  <dialog id="pdfView" class="pdf-view" aria-label="Report">
+    <header><button class="back" data-close-pdf>‹ Back</button><b class="pdf-name"></b></header>
+    <div class="pdf-pages" tabindex="0"></div>
+  </dialog>
+
   <!-- Look v3 (sidebar menu, calmer surfaces). After styles.css so it wins. -->
   <link rel="stylesheet" href="src/ui/look.css">
   <link rel="stylesheet" href="src/ui/menu-pages.css">

@@ -320,6 +320,14 @@ textarea { font: inherit; font-size: 16px; width: 100%; padding: 10px; border: 1
 .save-box.bad { color: var(--miss); }
 .save-name { font-weight: 600; word-break: break-all; }
 .save-box small { color: var(--muted); font-size: 13px; }
+/* A PDF report opened inside the app: full screen, pages stacked, Back always on top. */
+.pdf-view { border: 0; padding: 0; margin: 0; width: 100vw; max-width: none; height: 100vh; height: 100dvh; max-height: none; background: #e4e4e0; color: var(--ink); }
+.pdf-view[open] { display: flex; flex-direction: column; }
+.pdf-view header { flex: none; display: flex; align-items: center; gap: 14px; background: #fff; border-bottom: 1px solid var(--ink); padding: calc(8px + env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 8px max(16px, env(safe-area-inset-left)); }
+.pdf-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pdf-pages { flex: 1; min-height: 0; overflow: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; padding-bottom: env(safe-area-inset-bottom); outline: 0; }
+.pdf-pages canvas { display: block; width: 100%; height: auto; margin-bottom: 10px; background: #fff; }
+.pdf-pages p { padding: 24px; }
 
 /* Stats view: two columns on any iPad; each column is shrunk to fit the
    screen (see fitStats in app.js) so the page never scrolls. */

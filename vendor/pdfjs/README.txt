@@ -1,0 +1,1 @@
+pdf.js 4.10.38 (Apache 2.0, Mozilla), "legacy" build copied from the npm package pdfjs-dist, so the app can show its own PDFs offline. Renamed from .mjs to .js so any web server sends the right file type.

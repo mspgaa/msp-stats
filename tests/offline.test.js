@@ -15,7 +15,7 @@ test('every app file is in the offline copy', () => {
   const listed = new Set(swFiles());
   const needed = [...walk(join(ROOT, 'src')), ...walk(join(ROOT, 'icons'))]
     .map((f) => relative(ROOT, f).split('\\').join('/'))
-    .concat(['index.html', 'manifest.webmanifest', 'vendor/jspdf/jspdf.umd.min.js']);
+    .concat(['index.html', 'manifest.webmanifest', 'vendor/jspdf/jspdf.umd.min.js', 'vendor/pdfjs/pdf.min.js', 'vendor/pdfjs/pdf.worker.min.js']);
   for (const f of needed) assert.ok(listed.has(f), `${f} missing from FILES in sw.js`);
 });
 
