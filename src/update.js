@@ -4,12 +4,14 @@
 
 let waiting = null;
 let switching = false;
+let registration = null;
 
 // onReady: called when a new version has downloaded (to apply it if safe now).
 export function registerOffline(onReady = () => {}) {
   // Service workers need https or localhost (not the laptop's LAN address).
   if (!('serviceWorker' in navigator) || !window.isSecureContext) return;
   navigator.serviceWorker.register('sw.js').then((reg) => {
+    registration = reg;
     if (reg.waiting && navigator.serviceWorker.controller) { waiting = reg.waiting; onReady(); }
     reg.addEventListener('updatefound', () => {
       const w = reg.installing;
@@ -24,6 +26,9 @@ export function registerOffline(onReady = () => {}) {
     if (switching) window.location.reload();
   });
 }
+
+// Look for a new version now (the browser only looks when the page loads).
+export function checkForUpdate() { registration?.update().catch(() => { /* no signal */ }); }
 
 export const updateReady = () => !!waiting;
 

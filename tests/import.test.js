@@ -1,9 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { deflateRawSync } from 'node:zlib';
+import { readFileSync, readdirSync } from 'node:fs';
+import { matchConfig } from '../src/config.js';
 import { eventsToCsv, matchHeader } from '../src/csv.js';
 import { crc32, zipFiles } from '../src/zip.js';
-import { csvToEvents, headerToMeta, matchesFromFiles, parseCsv, unzipFiles } from '../src/import.js';
+import { csvToEvents, headerToMeta, matchesFromFiles, parseCsv, safeMeta, unzipFiles } from '../src/import.js';
 import { makeLog } from './helpers.js';
 
 function sampleMatch() {
@@ -79,7 +81,7 @@ test('import: compressed zips (re-zipped by Files/Windows) open too', async () =
   const comp = deflateRawSync(data);
   const local = Buffer.alloc(30); local.writeUInt32LE(0x04034b50, 0); local.writeUInt16LE(8, 8);
   local.writeUInt32LE(crc32(data), 14); local.writeUInt32LE(comp.length, 18); local.writeUInt32LE(data.length, 22); local.writeUInt16LE(name.length, 26);
-  const cd = Buffer.alloc(46); cd.writeUInt32LE(0x02014b50, 0); cd.writeUInt16LE(8, 10);
+  const cd = Buffer.alloc(46); cd.writeUInt32LE(0x02014b50, 0); cd.writeUInt16LE(8, 10); cd.writeUInt32LE(crc32(data), 16);
   cd.writeUInt32LE(comp.length, 20); cd.writeUInt32LE(data.length, 24); cd.writeUInt16LE(name.length, 28); cd.writeUInt32LE(0, 42);
   const endRec = Buffer.alloc(22); endRec.writeUInt32LE(0x06054b50, 0); endRec.writeUInt16LE(1, 8); endRec.writeUInt16LE(1, 10);
   endRec.writeUInt32LE(46 + name.length, 12); endRec.writeUInt32LE(30 + name.length + comp.length, 16);
@@ -94,4 +96,107 @@ test('import: bad files are reported, not fatal', async () => {
   assert.equal(matches.length, 0);
   assert.equal(problems.length, 2);
   assert.deepEqual(parseCsv('a,"b,""c"""\r\n1,2\r\n'), [['a', 'b,"c"'], ['1', '2']]);
+});
+
+// ---------- bad files are turned away with the reason ----------
+const filesFor = ({ header = (h) => h, csv = (t) => t } = {}) => {
+  const { log, meta } = sampleMatch();
+  return [
+    { name: 'x_events.csv', text: csv(eventsToCsv(log, undefined, meta.lineup)) },
+    { name: 'x_header.json', text: JSON.stringify(header(JSON.parse(JSON.stringify(matchHeader(meta))))) },
+  ];
+};
+
+test('import: anything the app cannot use rejects that match and names it', () => {
+  const cases = [
+    [{ csv: (t) => t.replace('attack,point', 'attack,saved') }, /attack outcome "saved" is not known/],
+    [{ csv: (t) => t.replace('attack,point', 'attack,constructor') }, /outcome "constructor" is not known/],
+    [{ csv: (t) => t.replace('attack,point', 'penalty,point') }, /event type "penalty"/],
+    [{ csv: (t) => t.replace('kickout,won_clean,ours', 'kickout,won_clean,us') }, /team "us"/],
+    [{ csv: (t) => t.replace('120.3', 'wide') }, /pitch spot/],
+    [{ csv: (t) => t.replaceAll('p14', 'p14<b>') }, /player id/],
+    [{ header: (h) => ({ ...h, lineup: { a: 1 } }) }, /team list/],
+    [{ header: (h) => ({ ...h, lineup: [{ ...h.lineup[0], playerId: '"><img>' }] }) }, /team list/],
+    [{ header: (h) => ({ ...h, colours: { us: 5, them: 5 } }) }, /colours/],
+    [{ header: (h) => ({ ...h, colours: { us: ['red', '#ffffff'], them: ['#000000', '#ffffff'] } }) }, /colours/],
+    [{ header: (h) => ({ ...h, match_id: 'm1"' }) }, /match id/],
+  ];
+  for (const [change, why] of cases) {
+    const { matches, problems } = matchesFromFiles(filesFor(change));
+    assert.equal(matches.length, 0, String(why));
+    assert.match(problems[0], why);
+    assert.match(problems[0], /^v Na Fianna, "B" \(2026-11-02\)/);
+  }
+});
+
+test('import: one bad match does not stop a good one', () => {
+  const bad = filesFor({ header: (h) => ({ ...h, match_id: 'm2', colours: 1 }), csv: (t) => t.replaceAll(',m1,', ',m2,') });
+  const { matches, problems } = matchesFromFiles([...bad, ...filesFor()]);
+  assert.deepEqual(matches.map((m) => m.meta.id), ['m1']);
+  assert.equal(problems.length, 1);
+});
+
+test('import: a header with no events file is not added as a 0-0', () => {
+  const [csv, header] = filesFor();
+  const alone = matchesFromFiles([header]);
+  assert.equal(alone.matches.length, 0);
+  assert.match(alone.problems[0], /events file is missing/);
+  // A match with nothing logged still has an (empty) events file.
+  const empty = matchesFromFiles([header, { ...csv, text: `${csv.text.split('\n')[0]}\n` }]);
+  assert.equal(empty.matches.length, 1);
+  // The same file picked twice is counted once.
+  assert.equal(matchesFromFiles([header, csv, csv]).matches[0].events.length, 5);
+});
+
+test('import: a damaged zip is refused', async () => {
+  const zip = Buffer.from(zipFiles(filesFor()));
+  zip.write('attack,goalx', zip.indexOf('attack,point'));
+  await assert.rejects(unzipFiles(zip), /x_events.csv is damaged/);
+  const whole = zipFiles(filesFor());
+  await assert.rejects(unzipFiles(whole.subarray(0, whole.length >> 1)), /Not a zip/);
+});
+
+test('import: exports from older versions (v2 to v8) still come in', () => {
+  const newer = { 8: ['no_player'], 6: ['turnover_how'], 4: ['app_version'], 3: ['men_us', 'men_them', 'unreliable'] };
+  for (let v = 8; v >= 2; v--) {
+    const gone = Object.entries(newer).filter(([since]) => since > v).flatMap(([, cols]) => cols);
+    const old = (text) => {
+      const [head, ...rows] = parseCsv(text);
+      const keep = head.map((h) => !gone.includes(h));
+      return [head, ...rows].map((r) => r.filter((_, i) => keep[i]).join(',')).join('\n');
+    };
+    const header = (h) => { const o = { ...h, data_format_version: v }; if (v < 7) for (const k of ['notes', 'camera_position', 'colours', 'unreliable', 'half_length_min', 'half_lengths_played_ms']) delete o[k]; return o; };
+    const { matches, problems } = matchesFromFiles(filesFor({ csv: old, header }));
+    assert.deepEqual(problems, [], `v${v}`);
+    assert.equal(matches[0].events.length, 5);
+  }
+});
+
+test('import: every sample match comes in and exports the same events again', async () => {
+  const dir = new URL('../analysis/sample-data/', import.meta.url);
+  for (const f of readdirSync(dir).filter((x) => x.endsWith('.zip'))) {
+    const files = await unzipFiles(readFileSync(new URL(f, dir)));
+    const { matches, problems } = matchesFromFiles(files);
+    assert.deepEqual(problems, [], f);
+    const [{ meta, events }] = matches;
+    const csv = files.find((x) => x.name.endsWith('.csv')).text;
+    // Not the minute or kickout zone: they were worked out before the time and spot were rounded.
+    const raw = (text) => parseCsv(text).map((r) => r.filter((_, i) => ![8, 21, 22].includes(i)));
+    assert.deepEqual(raw(eventsToCsv(events, matchConfig(meta), meta.lineup, meta.clock.played, meta.unreliable)), raw(csv), f);
+  }
+});
+
+test('export: match_minute is the same after a round trip', () => {
+  const { log, mk } = makeLog();
+  mk('attack', 'point', { player: 1 }).timeMs = 59700; // 59.7 s is minute 0, not 1
+  const text = eventsToCsv(log);
+  assert.equal(csvToEvents(text)[0].timeMs, 59000);
+  assert.equal(eventsToCsv(csvToEvents(text)), text);
+});
+
+test('safeMeta: bad info already on the device cannot stop the menu', () => {
+  const m = safeMeta({ id: 'x', opposition: { a: 1 }, date: 5, lineup: { a: 1 }, colours: { us: 5 }, tracked: null });
+  assert.deepEqual([m.opposition, m.date, m.lineup, m.colours, m.tracked], ['', '', [], undefined, {}]);
+  const { meta } = sampleMatch();
+  for (const k of Object.keys(meta)) assert.deepEqual(safeMeta(meta)[k], meta[k], k);
 });

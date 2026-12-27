@@ -2,6 +2,8 @@
 
 const ROWS = [['scores', 'Scores'], ['kickouts', 'Kickouts'], ['turnovers', 'Turnovers']];
 
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+
 export function timelineSvg(marks, halves, { rows = ['scores', 'kickouts', 'turnovers'], names = { us: 'Us', them: 'Opp' } } = {}) {
   const shown = ROWS.filter(([k]) => rows.includes(k));
   const W = 600; const L = 72; const rowH = 22; const top = 14;
@@ -23,5 +25,5 @@ export function timelineSvg(marks, halves, { rows = ['scores', 'kickouts', 'turn
       parts.push(`<circle cx="${x(m.min).toFixed(1)}" cy="${cy + dy}" r="${r}" class="${m.good ? 'tl-good' : 'tl-bad'}"/>`);
     }
   });
-  return `<svg class="timeline" viewBox="0 0 ${W} ${H}" role="img" aria-label="Timeline: green went ${names.us}'s way, red went ${names.them}'s way">${parts.join('')}</svg>`;
+  return `<svg class="timeline" viewBox="0 0 ${W} ${H}" role="img" aria-label="Timeline: green went ${esc(names.us)}'s way, red went ${esc(names.them)}'s way">${parts.join('')}</svg>`;
 }
