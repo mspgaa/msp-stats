@@ -97,8 +97,8 @@ export function kickoutsHtml(ours, theirs, byMatch, shortDate) {
       <table class="stats-table zones"><tr><th></th><th>Our left</th><th>Centre</th><th>Our right</th><th>All</th></tr>
         ${Object.entries(LENGTHS).map(([d, l]) => row(l, k.byLength[d])).join('')}${row('All', k.allLengths, 'sum')}</table>
       <table class="stats-table"><tr><th>Who won it</th><th>Clean</th><th>Break</th><th>Out of play</th><th>Total</th></tr>
-        <tr><th>${CONFIG.TEAM_NAME}</th><td>${k.usClean}</td><td>${k.usBreak}</td><td>${verb === 'won' ? k.out : '–'}</td><td>${k.usWon.n}</td></tr>
-        <tr><th>Them</th><td>${k.themClean}</td><td>${k.themBreak}</td><td>${verb === 'won' ? '–' : k.out}</td><td>${k.taken - k.usWon.n}</td></tr></table>
+        <tr><th>${CONFIG.TEAM_NAME}</th><td>${k.usClean}</td><td>${k.usBreak}</td><td>${verb === 'won' ? k.usOut : '–'}</td><td>${k.usWon.n}</td></tr>
+        <tr><th>Them</th><td>${k.themClean}</td><td>${k.themBreak}</td><td>${verb === 'won' ? '–' : k.themOut}</td><td>${k.taken - k.usWon.n}</td></tr></table>
       ${k.noSpot ? `<p class="muted small">${k.noSpot} with no spot: only in who won it.</p>` : ''}${leftNote(k.left)}</div>`;
   };
   const shown = byMatch.slice(0, MATCH_COLS).reverse(); // oldest to newest, left to right

@@ -77,6 +77,7 @@ await fits('season-shooting');
 await click(page, '[data-season-shots="free"]'); await page.waitForTimeout(150);
 is('frees only', (await cells('#seasonBody .zones td'))[11], '76% 44/58');
 await click(page, '[data-season-view="kickouts"]'); await page.waitForSelector('.by-match');
+is('kickouts page has every number', (await page.locator('#seasonBody').innerText()).includes('undefined'), false);
 // The CSV's own zone column says 13/116 and 23/76 for theirs: one kickout sits on
 // the 45 once its spot is rounded for the file, and the app reads the rounded spot.
 is('kickouts by length', (await cells('#seasonBody .zones td')).filter((_, i) => i % 4 === 3), ['86% 107/124', '57% 59/104', '38% 15/39', '68% 181/267', '11% 13/115', '30% 23/77', '54% 28/52', '26% 64/244']);
