@@ -118,3 +118,26 @@ test('FW / DF / GKP are read as positions, not names', () => {
   const p = parseSquadText('41, Padraig Mac Giolla Phadraig, FW\n44, Tadhg de Búrca, DF\n1, Ann Keeper, GKP');
   assert.deepEqual(p.map((x) => [x.name, x.position]), [['Padraig Mac Giolla Phadraig', 'FW'], ['Tadhg de Búrca', 'DF'], ['Ann Keeper', 'GKP']]);
 });
+
+import { buttonNames, decodeListFile, pickClashes } from '../src/squad.js';
+test('two players who shorten the same get more of the first name', () => {
+  const n = buttonNames(['Sean Murphy', 'Seamus Murphy', 'Tom Murphy', 'Sean O Brien', 'Sean Og Ryan', 'Sean Ryan', 'Ann Daly', 'Ann Daly']);
+  assert.deepEqual([...n.values()], ['Murphy Sean', 'Murphy Seam.', 'Murphy T.', 'O Brien S.', 'Ryan Sean O.', 'Ryan Sean', 'Daly A.']);
+  assert.deepEqual([...buttonNames(['Sean Murphy', 'Shane Murphy']).values()], ['Murphy Se.', 'Murphy Sh.']);
+});
+
+test('typed sub numbers are kept, clashes are listed, 1-15 is allowed', () => {
+  const p = normalizePicks({ a: { role: 'sub', number: 16 }, b: { role: 'sub', number: 16 }, c: { role: 'sub', number: 5 }, d: { role: 'sub', number: null }, e: { role: 'start', number: 4 } });
+  assert.deepEqual([p.a.number, p.b.number, p.c.number, p.d.number], [16, 16, 5, 17]);
+  assert.deepEqual(pickClashes(p), [16]);
+  assert.deepEqual(pickClashes({ a: { role: 'start', number: 5 }, b: { role: 'sub', number: 5 } }), [5]);
+  assert.match(lineupProblems([{ name: 'X', number: 120 }])[0], /1 to 99/);
+});
+
+test('team list files: quoted cells, surname first, odd numbers, old Windows accents', () => {
+  const p = parseSquadText('\ufeffNumber,Player name,Position\r\n14,"Murphy, Sean",FF\r100,"Tom ""Tucker"" Kelly"\n0;Joe Daly;MID');
+  assert.deepEqual(p, [{ name: 'Sean Murphy', number: 14, position: 'FF' }, { name: 'Tom "Tucker" Kelly', number: null, position: '' }, { name: 'Joe Daly', number: null, position: 'MID' }]);
+  const utf8 = new TextEncoder().encode('Seán Ó Sé');
+  assert.equal(decodeListFile(utf8.buffer), 'Seán Ó Sé');
+  assert.equal(decodeListFile(new Uint8Array([0x53, 0x65, 0xe1, 0x6e]).buffer), 'Seán');
+});

@@ -141,7 +141,7 @@ const before = await form();
 await page.reload(); await home(); await click(page, '#goNew'); await page.waitForSelector('#setup:not([hidden])');
 check('half-filled New match survives a reload', await form(), before);
 await setupMatchFromHere();
-async function setupMatchFromHere() { await click(page, '#setupSubmit'); await live(); await click(page, '#openExport'); await click(page, '[data-to-menu]'); await home(); }
+async function setupMatchFromHere() { await click(page, '#setupSubmit'); await click(page, '#setupSubmit'); await live(); await click(page, '#openExport'); await click(page, '[data-to-menu]'); await home(); }
 await click(page, '#goNew');
 check('and is cleared by Start', (await form()).slice(0, 2), ['', '']);
 await click(page, '#setupMenu'); await home();
@@ -185,10 +185,10 @@ check('boot still reaches Home', await shown('home'), true);
 const bad = '[data-past="brick"]';
 check('its row says so', (await text(`#homeMatches ${bad}`)).includes("can't be read"), true);
 await click(page, '#goSeason'); await page.waitForSelector('#season:not([hidden])');
-check('season leaves it out and says so', [(await text('#seasonBody')).includes("1 match can't be read and is not counted."), await page.locator('#seasonBody .kpi').count() > 0], [true, true]);
+check('season leaves it out and says so', [(await text('#seasonBody')).includes("1 match can't be read and is not counted."), await page.locator('#seasonBody table').count() > 0], [true, true]);
 await click(page, '#goPlayers'); await page.waitForSelector('#players:not([hidden])');
 await click(page, '#goHome'); await home();
-await click(page, '#goSquad'); await page.waitForTimeout(100); await click(page, '#sheet .row.end [data-close]'); await page.clock.runFor(500);
+await click(page, '#goSquad'); await page.waitForTimeout(100); await click(page, '#sheet [data-close]'); await page.clock.runFor(500);
 await click(page, '#goNew'); await page.waitForTimeout(100); await click(page, '#setupMenu'); await home();
 await click(page, bad); await page.waitForSelector('[data-hold-delete]');
 await page.screenshot({ path: OUT + '/storage-bad-match.png' });
