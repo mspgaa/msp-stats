@@ -14,6 +14,7 @@ const kpi = (label, value, sub = '') => `<div class="kpi"><small>${label}</small
 const res = (r) => `<span class="res ${r}">${r}</span>`;
 
 export function matchRow({ m, r }, date, i = 0, venue = true) {
+  if (!r) return `<button class="match-row" data-past="${esc(m.id)}" style="--i:${Math.min(i, 14)}"><span class="res">?</span><span class="mr-main"><b>v ${esc(m.opposition || '?')} <em class="tag">can't be read</em></b><small>${esc(date)}</small></span></button>`;
   return `<button class="match-row" data-past="${esc(m.id)}" style="--i:${Math.min(i, 14)}">
       ${res(r.result)}
       <span class="mr-main"><b>v ${esc(m.opposition || '?')}${m.status === 'closed' ? ' <em class="tag">not finished</em>' : ''}</b><small>${esc(date)} · ${esc(m.competition || '')}${venue && m.venue ? ` · ${esc(m.venue)}` : ''}</small></span>
@@ -22,12 +23,13 @@ export function matchRow({ m, r }, date, i = 0, venue = true) {
 
 export const recordText = (rows) => {
   const n = { W: 0, D: 0, L: 0 };
-  for (const { r } of rows) n[r.result] += 1;
+  for (const { r } of rows) if (r) n[r.result] += 1;
   return `W ${n.W} · D ${n.D} · L ${n.L}`;
 };
 
 // rows: [{ m, r }] newest first.
-export function homeLastHtml(rows, niceDate) {
+export function homeLastHtml(all, niceDate) {
+  const rows = all.filter((x) => x.r); // without any that can't be read
   if (!rows.length) return '';
   const { m, r } = rows[0];
   return `<h3>Last match</h3>

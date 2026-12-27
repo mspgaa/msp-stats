@@ -173,7 +173,7 @@ button.back { background: var(--fill); font-weight: 600; min-height: 38px; paddi
 .tdot.them { background: linear-gradient(90deg, var(--them1, #1f4fa8) 50%, var(--them2, #fff) 50%); }
 .score-card .swatch, .swatch { width: 10px; height: 10px; }
 .live-main, .pitch-area { background: var(--bg); }
-svg.i, .chev, .side-foot { display: none !important; }
+svg.i, .chev { display: none !important; }
 body { background: #fff; }
 button, input, select, textarea { box-shadow: none !important; }
 button:active { transform: none; }
@@ -429,6 +429,14 @@ input::placeholder { color: #9a9a9f; font-weight: 400; }
 .match-row .tag { font-style: normal; font-weight: 600; font-size: 12px; color: #8a5a00; background: #fbecc8; padding: 1px 6px; margin-left: 6px; vertical-align: 2px; }
 .row .push-left { margin-right: auto; }
 .banner { pointer-events: none; } /* text only: taps go through to the buttons underneath */
+
+/* "Not saved yet" line: along the bottom, in the home-bar strip, so it covers
+   nothing. On the left, clear of the iPad's own bar in the middle. */
+.unsaved { position: fixed; left: 0; right: 0; bottom: 0; z-index: 21; height: 24px; line-height: 24px; padding: 0 max(16px, env(safe-area-inset-left)); background: var(--accent); color: #111; font-size: 13px; font-weight: 700; pointer-events: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+body.unsaved-on { --safe-b: max(24px, env(safe-area-inset-bottom, 0px)); }
+@media (min-width: 901px) { body.unsaved-on .setup { height: calc(100dvh - 24px); } body.unsaved-on .setup-right { max-height: calc(100dvh - 134px); } }
+.side { padding-bottom: max(20px, calc(var(--safe-b) + 6px)); }
+.side .side-foot { padding: 0 4px; font-size: 12px; line-height: 1.35; }
 
 /* Clock: tap the time to adjust it (−1/+1 live in a sheet, not the top bar). */
 .topbar .time-btn { background: none; border: 0; padding: 0 4px; min-height: 0; display: inline-flex; align-items: baseline; gap: 6px; color: inherit; border-radius: 0; }

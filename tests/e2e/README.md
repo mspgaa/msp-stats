@@ -10,6 +10,7 @@ the scripts. Not part of `npm test` (they need Playwright and a running app).
     node tests/e2e/offline.mjs      # works with no signal once installed
     node tests/e2e/edge-cases.mjs   # double tap, undo/redo, flip guard, labels, delete match
     node tests/e2e/resume.mjs       # main menu from a live match, back out of new match, auto-resume
+    node tests/e2e/storage.mjs      # failed saves and reads, two tabs, bad imports, backed up or not, half-typed setup and notes
     node tests/e2e/guards.mjs       # second kickout in a row needs a 2nd tap; wrong-end shot spots flipped
     node tests/e2e/turnover-how.mjs # optional "how" after every turnover: strip, edit, stats, PDF
     node tests/e2e/profiles.mjs     # home, season, players, tags and profiles on the 12 sample matches
