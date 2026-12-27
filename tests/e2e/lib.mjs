@@ -17,12 +17,25 @@ export async function open({ start = Date.parse('2026-12-10T19:30:00Z'), sw = 'b
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
   await page.clock.install({ time: start });
   await page.clock.pauseAt(start);
+  // Short waits (see click) come off the next long jump, so match times stay exact.
+  const jump = page.clock.fastForward.bind(page.clock);
+  let owed = 0;
+  page.wait = async (ms) => { owed += ms; await jump(ms); };
+  page.clock.fastForward = async (ms) => { const back = ms > 20000 ? Math.min(owed, ms) : 0; owed -= back; await jump(ms - back); };
   await page.goto(BASE);
   await page.waitForSelector('#home:not([hidden])');
   return { browser, ctx, page, errors };
 }
 
-export const click = (page, sel) => page.locator(sel).first().click();
+// These ignore a second tap within DOUBLE_TAP_MS (0.7 s) of the last one, and
+// test clocks stand still, so let a moment pass first, as a person would.
+const WAITS = /data-scorer|#stripRedo|#stripUndo|data-confirm-half|data-end-match|data-close|data-half-back/;
+export const click = async (page, sel) => {
+  if (WAITS.test(sel)) await page.wait?.(800);
+  await page.locator(sel).first().click();
+};
+// Next half / End match ask for a second tap while there's time left.
+export async function tapTwice(page, sel) { await click(page, sel); await click(page, sel); }
 
 // Tap a pitch spot given normalised metres (x across, y from OUR goal).
 export async function tapPitch(page, x, y) {

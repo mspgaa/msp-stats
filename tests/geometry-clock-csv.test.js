@@ -94,3 +94,15 @@ test('time since last score uses the real length of past halves', () => {
   const c = { half: 4, runningSince: null, bankedMs: 600000, played: { 3: 630000 } };
   assert.equal(msSince2({ half: 3, timeMs: 120000 }, c, 0), 1110000);
 });
+
+test('arc question: only for a clear mismatch, both ends, never for a free point', async () => {
+  const { arcDoubt } = await import('../src/pitch.js');
+  const shot = (outcome, m, extra = {}) => ({ type: 'attack', outcome, x: 42.5, y: 140 - m, ...extra });
+  assert.equal(arcDoubt(shot('two_point', 30)), 'Inside the arc?');
+  assert.equal(arcDoubt(shot('two_point', 39.5)), null); // too close to call
+  assert.equal(arcDoubt(shot('point', 45)), 'Outside the arc?');
+  assert.equal(arcDoubt(shot('point', 45, { fromFree: true })), null);
+  assert.equal(arcDoubt(shot('wide', 45)), null);
+  assert.equal(arcDoubt({ type: 'opp_shot', outcome: 'two_point', x: 42.5, y: 30 }), 'Inside the arc?');
+  assert.equal(arcDoubt({ type: 'attack', outcome: 'point', x: null, y: null }), null);
+});

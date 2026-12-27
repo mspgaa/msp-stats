@@ -207,17 +207,21 @@ export function startingSlots(lineup) {
 // Who is on the pitch now: start from the starting 15 and replay every sub
 // in the log. The sub takes the position of the player who went off.
 // Undoing or deleting a sub event puts the player straight back.
+// misfits: subs that can't have happened (the player coming off wasn't on, or
+// the one coming on already was), usually after an earlier sub was changed.
 export function fieldState(lineup, log) {
   const slots = startingSlots(lineup);
   const byId = new Map((lineup ?? []).map((p) => [p.playerId, p]));
+  const misfits = [];
   for (const ev of sortEvents(activeEvents(log)).filter((e) => e.type === 'sub')) {
     const i = slots.findIndex((p) => p && p.playerId === ev.offPlayerId);
     const on = byId.get(ev.playerId);
-    if (i >= 0 && on) slots[i] = on;
+    if (i >= 0 && on && !slots.includes(on)) slots[i] = on;
+    else misfits.push(ev.id);
   }
   const onField = new Set(slots.filter(Boolean).map((p) => p.playerId));
   const bench = (lineup ?? []).filter((p) => !onField.has(p.playerId));
-  return { slots, bench };
+  return { slots, bench, misfits };
 }
 
 // ---------- match-day team picker (drag onto positions) ----------

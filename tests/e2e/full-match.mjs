@@ -101,7 +101,7 @@ await at(31);
 // Reload mid-half: everything and the clock must come back.
 // A reload mid-match goes straight back to the live screen (auto-resume).
 await page.reload(); await page.waitForSelector('#live:not([hidden])');
-check('auto-resume banner', (await page.locator('#banner').textContent()).startsWith('Match reopened'), true);
+check('auto-resume banner', (await page.locator('#liveMsg').textContent()).startsWith('Match reopened'), true);
 check('clock after reload', await page.locator('#clockTime').textContent(), '4:00');
 check('score after reload', await page.locator('#scoreUs').textContent(), '1-06 (9)');
 await at(33); await shotEv(14, 'point', 40, 125);
@@ -135,7 +135,8 @@ await at(10); await shotEv(11, 'point', 35, 118);
 await at(12); await shotEv(10, 'point', 50, 121);
 await click(page, '#openEvents');
 await click(page, '#sheet .ev-row >> nth=0'); // newest first
-await click(page, '#sheet [data-delete]');
+await click(page, '#sheet [data-delete]'); // back to the list
+await click(page, '#sheet [data-close]');
 await at(15); await ko('theirs', true, 'break', 50, 75);
 await at(20); await ko('ours', true, 'break', 45, 75);
 await at(25); await opp('two_point');
@@ -176,7 +177,7 @@ await page.waitForSelector('#home:not([hidden])');
 check('scoreboard us', await page.locator('.mr-score').first().innerText(), '2-11 (17)\n1-04 (7)');
 const { meta, log } = await liveMeta(page);
 writeFileSync(OUT + '/sim-match.json', JSON.stringify({ meta, log }, null, 1));
-check('played half lengths (min)', Object.values(meta.clock.played).map((v) => v / MIN), [36, 35, 10.5, 10]);
+check('played half lengths (min)', Object.values(meta.clock.played).map((v) => Math.round(v / MIN * 10) / 10), [36, 35, 10.5, 10]);
 check('status', meta.status, 'finished');
 
 execSync(`cd ${OUT} && rm -rf simzip && mkdir simzip && cd simzip && unzip -q ${zipPath}`);
@@ -189,7 +190,7 @@ writeFileSync(OUT + '/sim-ht.txt', execSync(`pdftotext -layout ${htPdf} -`).toSt
   const ev = rows.slice(1);
   check('opp scores stored as theirs', [...new Set(ev.filter((r) => col(r, 'event_type') === 'opp_score').map((r) => col(r, 'team')))], ['theirs']);
   check('every kickout has a spot (nudge never eats a tap)', ev.filter((r) => col(r, 'event_type') === 'kickout' && col(r, 'x') === '').length, 0);
-  check('deleted rows kept', ev.filter((r) => col(r, 'deleted') === '1').length, 3);
+  check('deleted rows kept', ev.filter((r) => col(r, 'deleted') === '1').length, 4); // one is their point, taken off
 }
 await page.screenshot({ path: OUT + '/sim-home.png' });
 await click(page, '[data-past]'); await page.waitForTimeout(300); await page.screenshot({ path: OUT + '/sim-past.png' });

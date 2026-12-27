@@ -27,9 +27,29 @@ export function activeEvents(log) {
   return log.filter((ev) => !ev.deleted);
 }
 
-// Match order: half, then match time, then the order they were tapped.
+// Match order: half, then the order they were tapped. Not the match time:
+// moving the clock back to match the referee would put later events first and
+// mix up subs, attack numbers and chains. So correcting an event's minute
+// moves it on the timeline and in "14'" labels, never in this order.
 export function sortEvents(events) {
-  return [...events].sort((a, b) => a.half - b.half || a.timeMs - b.timeMs || a.seq - b.seq);
+  return [...events].sort((a, b) => a.half - b.half || a.seq - b.seq);
+}
+
+// Did a come before b in the match? (same rule as sortEvents)
+export function isBefore(a, b) {
+  return a.half < b.half || (a.half === b.half && a.seq < b.seq);
+}
+
+// Correct an event's minute. lastMs = how far that half has got.
+export function shiftTime(ev, deltaMs, lastMs) {
+  return { timeMs: Math.min(Math.max(lastMs, ev.timeMs), Math.max(0, ev.timeMs + deltaMs)) };
+}
+
+// Put an event in another half. It becomes the first or last thing in that
+// half (the tap order says so), so its time goes to the start or the end.
+export function moveToHalf(ev, half, lastMs) {
+  if (half === ev.half) return {};
+  return { half, timeMs: half > ev.half ? 0 : lastMs };
 }
 
 export function lastActive(log) {

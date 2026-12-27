@@ -29,7 +29,7 @@ check('throw-in buttons when the half starts', await page.locator('[data-throw-i
 await page.screenshot({ path: OUT + '/chains-throwin.png' });
 await at(0.2); await click(page, '[data-throw-in="won"]');
 check('throw-in buttons gone after a tap', await page.locator('[data-throw-in]').count(), 0);
-check('last event: throw-in won', (await page.locator('.strip .last b').innerText()).includes('Throw-in · MSP won'), true);
+check('last event: throw-in won', (await page.locator('.strip .last .tx').innerText()).split('\n'), ['MSP won', "0' Throw-in"]);
 await at(1); await shot(14, 'wide');               // throw-in -> wide
 await at(2); await ko('ours', true, 'clean', 40, 40);
 await at(3); await shot(11, 'point');              // our KO kept -> point
@@ -43,7 +43,7 @@ check('logging buttons still there', await page.locator('[data-attack="point"]')
 await page.screenshot({ path: OUT + '/chains-how.png' });
 await click(page, '[data-to-how="forced"]');
 check('how buttons gone after a tap', await page.locator('[data-to-how]').count(), 0);
-check('last event says how', (await page.locator('.strip .last b').innerText()).includes('tackle / block'), true);
+check('last event says how', (await page.locator('.strip .last .tx').innerText()).includes('tackle / block'), true);
 await at(8); await shot(12, 'turnover');           // turnover won (tackle) -> turnover
 await at(8.5); await to('won', 6);                 // skipped: logging carries on
 await at(8.7); await shot(9, 'point', 35, 115);    // turnover won (no type) -> point

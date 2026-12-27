@@ -74,7 +74,7 @@ export function createPitch(container, { onTap, half = false }) {
     t.textContent = text;
   }
 
-  // view: { dir, mode: 'attack'|'kickout', shots, kickouts, koTeam, koZones, pending }
+  // view: { dir, mode: 'attack'|'kickout', shots, kickouts, koTeam, koZones, pending, markSize }
   function render(view) {
     dir = view.dir;
     // Half view: attacking goal (far end) at the top, attacker's left on the left.
@@ -114,7 +114,9 @@ export function createPitch(container, { onTap, half = false }) {
           continue;
         }
         const clean = contest === 'clean';
-        el('circle', { cx: k.x, cy: k.y, r: 1.6, class: `ko ${won ? 'won' : 'lost'} ${clean ? 'clean' : 'break'}` }, marks);
+        // Lost is a ring: a little smaller, so its edge ends up the same size.
+        const r = ((clean ? 1.7 : 1.1) - (won ? 0 : 0.3)) * (view.markSize ?? 1); // bigger on a small map
+        el('circle', { cx: k.x, cy: k.y, r, class: `ko ${won ? 'won' : 'lost'} ${clean ? 'clean' : 'break'}` }, marks);
       }
       ZONE_DEPTHS.forEach((depth, di) => ZONE_WIDTHS.forEach((width, wi) => {
         const z = view.koZones[`${depth}-${width}`];

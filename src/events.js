@@ -127,6 +127,9 @@ export const TURNOVER_LOST_HOW = Object.freeze({
   forced: { label: 'Contact / tackle', short: 'Contact' },
 });
 
+// The buttons come in this order for won and lost alike, so a finger learns one place.
+export const HOW_ORDER = Object.freeze(['free', 'sideline', 'error', 'forced']);
+
 // Which "how" options an event can take (null = none).
 export function howOptions(type, outcome) {
   if (type === 'turnover') return outcome === 'won' ? TURNOVER_HOW : outcome === 'lost' ? TURNOVER_LOST_HOW : null;

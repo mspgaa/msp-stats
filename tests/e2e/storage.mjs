@@ -123,9 +123,9 @@ await click(page, '.notes-fold summary'); await page.locator('#matchNotes').pres
 await page.evaluate(() => dispatchEvent(new Event('pagehide'))); await page.waitForTimeout(80);
 check('notes saved when the page goes away', (await liveMeta(page)).meta.notes, 'strong wind, wet');
 await click(page, '#sheet [data-close]');
-await click(page, '#clockToggle'); await click(page, '#nextHalf'); await click(page, '[data-confirm-half]');
+await click(page, '#clockToggle'); await click(page, '#nextHalf'); await click(page, '[data-confirm-half]'); await click(page, '[data-confirm-half]');
 await click(page, '#nextHalf'); await click(page, '[data-end-match]');
-check('End match warns', await text('[data-end-match]'), 'Changed since the export. Tap again to end');
+check('End match warns', await text('[data-end-match]'), '35:00 left. Changed since the export. Tap again to end');
 await click(page, '[data-end-match]'); await home();
 await click(page, '#homeMatches .match-row'); await page.waitForSelector('[data-hold-delete]');
 check('delete note is honest', (await text('#sheet')).includes('It changed after it was last saved to a file'), true);
@@ -174,7 +174,7 @@ await page.evaluate(async () => {
   const all = await db.loadMatches();
   for (const x of all) if (x.status === 'live') await db.saveMatch({ ...x, status: 'closed' }); // or the reload goes back into it
   const m = all.find((x) => x.id === 'sample-01');
-  await db.saveMatch({ ...m, id: 'brick', opposition: 'Brick"><img src=x onerror="window.hit=1">', date: 20270101, colours: { us: 5, them: 5 }, lineup: { a: 1 }, createdAt: Date.now() * 2 });
+  await db.saveMatch({ ...m, id: 'brick', opposition: 'Brick"><img src=x onerror="window.hit=1">', date: 20270101, colours: { us: 5, them: 5 }, lineup: { a: 1 }, createdAt: Date.parse('2027-04-01') });
   await db.saveEvent({ id: 'brick-1', matchId: 'brick', type: 'attack', outcome: 'saved', half: 1, timeMs: 0, seq: 1 });
   await db.saveMatch({ ...m, id: 'evil', opposition: 'E"><img src=x onerror="window.hit=1">', lineup: [{ playerId: 'q"><img src=x onerror="window.hit=1">', name: 'Q', number: 1, role: 'start' }] });
   await db.saveSquad([...(await db.loadSquad()), { id: 's"><img src=x onerror="window.hit=1">', name: 'Zed <img src=x onerror="window.hit=1">', number: 40, position: '' }]);

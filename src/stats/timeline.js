@@ -25,7 +25,7 @@ export function timelineMarks(log, played = {}, cfg = CONFIG) {
       marks.push({ ...base, row: 'turnovers', good: ev.outcome === 'won' });
     }
   }
-  return marks;
+  return marks.sort((a, b) => a.min - b.min); // drawn by the minute, not the tap order
 }
 
 // Where each half starts and ends on the strip, in minutes. Always shows

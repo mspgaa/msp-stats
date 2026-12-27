@@ -141,3 +141,13 @@ test('team list files: quoted cells, surname first, odd numbers, old Windows acc
   assert.equal(decodeListFile(utf8.buffer), 'Seán Ó Sé');
   assert.equal(decodeListFile(new Uint8Array([0x53, 0x65, 0xe1, 0x6e]).buffer), 'Seán');
 });
+
+test('a sub that no longer fits is skipped and reported', () => {
+  const lineup = Array.from({ length: 18 }, (_, i) => ({ playerId: `p${i + 1}`, name: `A P${i + 1}`, number: i + 1, role: i < 15 ? 'start' : 'sub' }));
+  const sub = (seq, on, off) => ({ id: `s${seq}`, seq, half: 1, timeMs: seq, type: 'sub', outcome: 'standard', playerId: `p${on}`, offPlayerId: `p${off}` });
+  assert.deepEqual(fieldState(lineup, [sub(1, 16, 10), sub(2, 17, 16)]).misfits, []);
+  const f = fieldState(lineup, [sub(1, 18, 10), sub(2, 17, 16), sub(3, 18, 11)]); // 16 never came on; 18 is on already
+  assert.deepEqual(f.misfits, ['s2', 's3']);
+  assert.equal(f.slots[9].number, 18);
+  assert.equal(f.slots[10].number, 11);
+});
