@@ -11,7 +11,7 @@ const check = (what, got, want) => {
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}: ${JSON.stringify(got)}${ok ? '' : ` (want ${JSON.stringify(want)})`}`);
   if (!ok) fails.push(what);
 };
-const shot = async (dir) => page.screenshot({ path: `/tmp/sim-${dir}.png` });
+const shot = async (dir) => page.screenshot({ path: `${OUT}/sim-${dir}.png` });
 
 await setupMatch(page, { opp: null });
 const team = await lineup(page);
@@ -62,7 +62,7 @@ async function saveFile(kind) {
   await click(page, `[data-pick-file="${kind}"]`);
   await page.waitForSelector('[data-save-file]');
   const [dl] = await Promise.all([page.waitForEvent('download'), click(page, '[data-save-file]')]);
-  const path = `/tmp/sim-${kind}-${dl.suggestedFilename()}`;
+  const path = `${OUT}/sim-${kind}-${dl.suggestedFilename()}`;
   await dl.saveAs(path);
   return path;
 }
@@ -179,8 +179,8 @@ writeFileSync(OUT + '/sim-match.json', JSON.stringify({ meta, log }, null, 1));
 check('played half lengths (min)', Object.values(meta.clock.played).map((v) => v / MIN), [36, 35, 10.5, 10]);
 check('status', meta.status, 'finished');
 
-execSync(`cd /tmp && rm -rf simzip && mkdir simzip && cd simzip && unzip -q ${zipPath}`);
-const csvFile = execSync('ls /tmp/simzip/*.csv').toString().trim();
+execSync(`cd ${OUT} && rm -rf simzip && mkdir simzip && cd simzip && unzip -q ${zipPath}`);
+const csvFile = execSync(`ls ${OUT}/simzip/*.csv`).toString().trim();
 writeFileSync(OUT + '/sim-ft.txt', execSync(`pdftotext -layout ${ftPdf} -`).toString());
 writeFileSync(OUT + '/sim-ht.txt', execSync(`pdftotext -layout ${htPdf} -`).toString());
 {

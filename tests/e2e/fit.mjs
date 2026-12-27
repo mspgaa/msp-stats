@@ -1,6 +1,7 @@
 // Every screen must fit without scrolling. Usage: node tests/e2e/fit.mjs [WxHxSAFE]
 // Default 1180x688x20 = JJ's iPad in Safari with the tab bar. Also try 1180x747x0, 1180x796x20 (Home Screen app).
-import { BASE, createRequire } from 'node:module';
+import { BASE } from './lib.mjs';
+import { createRequire } from 'node:module';
 const { chromium } = createRequire(import.meta.url)('playwright');
 const [W, H, SAFE] = (process.argv[2] || '1180x688x20').split('x').map(Number);
 const MIN = 60000;
