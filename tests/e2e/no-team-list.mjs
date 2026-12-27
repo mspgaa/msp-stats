@@ -33,8 +33,8 @@ await click(page, '[data-pick-file="full"]'); await page.waitForSelector('[data-
 const [df] = await Promise.all([page.waitForEvent('download'), click(page, '[data-save-file]')]);
 await df.saveAs(OUT + '/simb-ft.pdf');
 const txt = execSync(`pdftotext -layout ${OUT}/simb-ft.pdf -`).toString().replace(/ +/g, ' ');
-check('PDF says kickouts not tracked', txt.includes("weren't tracked this match"), true);
-check('PDF turnovers not tracked shows lost in attack', /LOST IN ATTACK/.test(txt) && txt.includes('Turnovers in attack 1'), true);
+check('PDF: no kickout page or kickout lines when not tracked', /kickout/i.test(txt), false);
+check('PDF turnovers not tracked shows lost in attack', /Lost in attack/.test(txt) && txt.includes('Turnovers lost in attack 1'), true);
 check('PDF 14 v 15 from a sin bin into half time', /14 v 15 10 min/.test(txt), true);
 console.log(errors.filter((e) => !e.includes('Offline copy')));
 console.log(fails.length ? `${fails.length} FAILED` : 'ALL OK');

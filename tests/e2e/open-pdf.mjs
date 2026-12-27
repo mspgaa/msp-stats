@@ -53,6 +53,18 @@ check('pages scroll', await page.evaluate(() => document.querySelector('.pdf-pag
 check('Back stays on screen when scrolled', (await page.locator('[data-close-pdf]').boundingBox()).y >= 0);
 await page.screenshot({ path: OUT + '/open-3-full.png' });
 await click(page, '[data-close-pdf]');
+// Phone version: tall pages, shown phone-sized (whole width on screen, not blown up)
+await click(page, '[data-pick-file="phone"]');
+await page.waitForSelector('.save-name:has-text("FT_phone") ~ .row [data-open-file]');
+await page.screenshot({ path: OUT + '/open-4-export.png' });
+await click(page, '[data-open-file]');
+await page.waitForFunction(() => document.querySelectorAll('#pdfView canvas.tall').length >= 4, null, { timeout: 20000 });
+check('phone version shows its pages', await inked());
+check('phone pages are tall, phone-sized and inside the screen', await page.evaluate(() => [...document.querySelectorAll('#pdfView canvas')].every((c) => {
+  const r = c.getBoundingClientRect(); return Math.abs(r.height / r.width - 2) < 0.02 && r.width <= 440 && r.left >= 0 && r.right <= innerWidth;
+})));
+await page.screenshot({ path: OUT + '/open-5-phone.png' });
+await click(page, '[data-close-pdf]');
 await click(page, '[data-pick-file="zip"]');
 await page.waitForSelector('.save-name:has-text(".zip")');
 check('no Open button for the match data zip', (await page.locator('[data-open-file]').count()) === 0);
@@ -71,6 +83,8 @@ await click(page, '[data-pick-file="half"]');
 await click(page, '[data-open-file]');
 check('opens from a past match too', await pagesShown(1));
 await click(page, '[data-close-pdf]');
+await page.screenshot({ path: OUT + '/open-6-past.png' });
+check('past match offers the phone version too', await page.locator('#sheet [data-pick-file="phone"]').count() === 1);
 check('Back returns to the past match', await page.locator('#sheet[open] [data-save-file]').isVisible());
 const real = errors.filter((e) => !/ERR_INTERNET_DISCONNECTED/.test(e));
 check(`no errors ${real.join(' | ')}`, !real.length);

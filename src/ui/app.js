@@ -23,6 +23,7 @@ import { PLACEHOLDER_SQUAD } from '../placeholder-squad.js';
 import { zipFiles } from '../zip.js';
 import { openPdf, clearPdf } from './pdf-view.js';
 import { makeReportPdf, reportFileName } from '../report/pdf.js';
+import { shortTeam } from '../squad.js';
 import { registerOffline, applyUpdateIfSafe } from '../update.js';
 import { afterMotion, enablePressedLook, glide, holdToConfirm, replay, segFor, syncAllSegs } from './motion.js';
 import { flaggableStats, isFlagged, toggleFlag, flagSummary } from '../flags.js';
@@ -659,7 +660,7 @@ function pastSheetHtml() {
       ${sum.kickoutsOurs ? stat('Our kickouts kept', `${frac(sum.kickoutsOurs.kept)} <small>${pct(sum.kickoutsOurs.kept)}</small>`) : ''}</div>
     ${notesBoxHtml(meta.notes)}
     <h3>Save a file</h3>
-    <div class="export-list">${pick('half', 'Half-time report', 'PDF, 1st half')}${pick('full', 'Full-time report', 'PDF, whole match')}${pick('zip', 'Full match data', '.zip for the laptop and backup')}</div>
+    <div class="export-list">${pick('half', 'Half-time report', 'PDF, 1st half')}${pick('full', 'Full-time report', 'PDF, whole match')}${pick('phone', 'Full-time report, phone version', 'PDF, tall pages to read on a phone')}${pick('zip', 'Full match data', '.zip for the laptop and backup')}</div>
     ${saveBoxHtml()}
     <div class="row end"><button class="danger hold-btn" data-hold-delete>Hold to delete match</button><button data-close>Close</button></div>
     <p class="muted small">Hold Delete for a second. Removes this match and all its events from the iPad. ${meta.exportedAt ? 'Your saved .zip copy is not touched.' : '<b>It was never saved to a file, so it cannot be brought back.</b>'}</p>`;
@@ -884,10 +885,7 @@ const them = () => S.meta?.opposition || 'Opposition';
 // Short form for tight spots (tabs, buttons, timeline): long names become
 // initials, e.g. Gerald Griffins -> GG, Newcastle West -> NW.
 function themShort() {
-  const name = them();
-  if (name.length <= CONFIG.SHORT_NAME_MAX) return name;
-  const words = name.split(/[\s/-]+/).map((w) => w.replace(/[^\p{L}]/gu, '')).filter(Boolean);
-  return words.length > 1 ? words.slice(0, 3).map((w) => w[0].toUpperCase()).join('') : name.slice(0, CONFIG.SHORT_NAME_MAX);
+  return shortTeam(them());
 }
 const names = () => ({ us: US, them: them() });
 
@@ -1667,6 +1665,7 @@ function renderSheetBody() {
       <div class="export-list">
         ${pick('half', 'Half-time report', 'PDF for the manager, 1st half')}
         ${pick('full', 'Full-time report', 'PDF for the manager, whole match')}
+        ${pick('phone', 'Full-time report, phone version', 'PDF, tall pages to read on a phone')}
         ${pick('zip', 'Full match data', 'Events CSV + match info JSON in one .zip, for the laptop and backup')}
       </div>
       ${saveBoxHtml()}
@@ -1743,7 +1742,7 @@ function loadJsPdf() {
 // Saving is two taps on purpose: tap 1 makes the file, tap 2 saves it.
 // iPads only open the save/share menu straight from a tap, so the file
 // must be ready before that tap.
-const FILE_LABELS = { half: 'Half-time report', full: 'Full-time report', zip: 'Full match data' };
+const FILE_LABELS = { half: 'Half-time report', full: 'Full-time report', phone: 'Phone version', zip: 'Full match data' };
 
 // The match being exported: the past match open in the list, else the live one.
 const exportCtx = () => (S.sheet?.kind === 'past' && S.past ? S.past : { meta: S.meta, log: S.log });

@@ -1,5 +1,5 @@
 // Scenario C (2026-12-13): logging the opposition's shots with a spot, no player.
-// Checks score, stats screen, edit/move, missing-spot check, CSV and the 5-page PDF.
+// Checks score, stats screen, edit/move, missing-spot check, CSV and the 6-page PDF.
 import { OUT, open, setupMatch, click, tapPitch, MIN, liveMeta } from './lib.mjs';
 import { execSync } from 'node:child_process';
 const { browser, page, errors } = await open();
@@ -67,9 +67,9 @@ await click(page, '[data-pick-file="full"]'); await page.waitForSelector('[data-
 const [dl] = await Promise.all([page.waitForEvent('download'), click(page, '[data-save-file]')]);
 await dl.saveAs(OUT + '/opp-ft.pdf');
 const txt = execSync(`pdftotext -layout ${OUT}/opp-ft.pdf -`).toString().replace(/ +/g, ' ');
-check('PDF has 5 pages', /page 5 of 5/.test(txt), true);
-check('PDF their shooting page', /page 3 of 5: .+ shooting/.test(txt) && /SCORES FROM SHOTS/.test(txt) && /SHOT MAP \(SHOOTING AT OUR GOAL\)/.test(txt) && /3\/6/.test(txt), true);
-check('PDF half-by-half row', / shots \(scored\) 6 \(3\)/.test(txt), true);
+check('PDF has 6 pages', /Page 1 of 6/.test(txt) && /Page 6 of 6/.test(txt), true);
+check('PDF their shooting page', /Page 4 of 6: .+ shooting/.test(txt) && /Shots scored/.test(txt) && /SHOT MAP \(AT OUR GOAL\)/.test(txt) && /3\/6/.test(txt), true);
+check('PDF half-by-half row', / shots scored 3\/6 \(50%\)/.test(txt), true);
 await click(page, '[data-pick-file="zip"]'); await page.waitForSelector('[data-save-file]');
 const [dz] = await Promise.all([page.waitForEvent('download'), click(page, '[data-save-file]')]);
 await dz.saveAs(OUT + '/opp.zip');

@@ -327,6 +327,8 @@ textarea { font: inherit; font-size: 16px; width: 100%; padding: 10px; border: 1
 .pdf-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pdf-pages { flex: 1; min-height: 0; overflow: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; padding-bottom: env(safe-area-inset-bottom); outline: 0; }
 .pdf-pages canvas { display: block; width: 100%; height: auto; margin-bottom: 10px; background: #fff; }
+.pdf-pages:has(.tall) { text-align: center; }
+.pdf-pages canvas.tall { display: inline-block; margin: 10px 8px; vertical-align: top; }
 .pdf-pages p { padding: 24px; }
 
 /* Stats view: two columns on any iPad; each column is shrunk to fit the

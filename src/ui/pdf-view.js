@@ -15,6 +15,8 @@ function loadPdfJs() {
   return loading;
 }
 
+const TALL_WIDTH = 440; // the phone version is shown about phone size, side by side, not blown up
+
 let current = 0; // goes up on every open and close, so a slow, old one stops drawing
 
 // file: { name, data } with data an ArrayBuffer.
@@ -36,10 +38,13 @@ export async function openPdf(dialog, file) {
       if (mine !== current) return;
       const base = page.getViewport({ scale: 1 });
       const px = Math.min(MAX_SCALE, (window.devicePixelRatio || 1) * 1.25);
-      const viewport = page.getViewport({ scale: (pages.clientWidth / base.width) * px });
+      const tall = base.height > base.width;
+      const shownWidth = tall ? Math.min(TALL_WIDTH, pages.clientWidth) : pages.clientWidth;
+      const viewport = page.getViewport({ scale: (shownWidth / base.width) * px });
       const canvas = document.createElement('canvas');
       canvas.width = Math.round(viewport.width);
       canvas.height = Math.round(viewport.height);
+      if (tall) { canvas.className = 'tall'; canvas.style.width = `${shownWidth}px`; }
       canvas.setAttribute('role', 'img');
       canvas.setAttribute('aria-label', `Page ${n} of ${doc.numPages}`);
       // "print" draws in one go rather than waiting on screen refreshes.
