@@ -15,7 +15,7 @@ export const CONFIG = Object.freeze({
   DATA_FORMAT_VERSION: 8,
 
   // The app's own version, shown on the menu and written into every match file.
-  APP_VERSION: '1.1 alpha',
+  APP_VERSION: '1.2 alpha',
 
   // Our team's name, shown everywhere instead of "us".
   TEAM_NAME: 'MSP',

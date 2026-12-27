@@ -180,8 +180,8 @@ test('import: every sample match comes in and exports the same events again', as
     assert.deepEqual(problems, [], f);
     const [{ meta, events }] = matches;
     const csv = files.find((x) => x.name.endsWith('.csv')).text;
-    // Not the minute or kickout zone: they were worked out before the time and spot were rounded.
-    const raw = (text) => parseCsv(text).map((r) => r.filter((_, i) => ![8, 21, 22].includes(i)));
+    // Not the app version (stamped at export), minute or kickout zone: those two were worked out before the time and spot were rounded.
+    const raw = (text) => parseCsv(text).map((r) => r.filter((_, i) => ![1, 8, 21, 22].includes(i)));
     assert.deepEqual(raw(eventsToCsv(events, matchConfig(meta), meta.lineup, meta.clock.played, meta.unreliable)), raw(csv), f);
   }
 });
