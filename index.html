@@ -55,10 +55,9 @@
       <button class="primary big" type="submit" id="setupSubmit">Start match</button>
       <button class="big" type="button" id="setupBack" hidden>Back to match without saving</button>
       </div><div class="setup-right">
-      <h2>Match-day team</h2>
+      <div class="team-head"><h2>Match-day team</h2><button type="button" id="editSquad">Edit team list</button></div>
       <p id="teamCount" class="muted"></p>
       <div id="teamPick" class="team-pick"></div>
-      <div class="row"><button type="button" id="editSquad">Edit squad list</button></div>
       </div></div>
     </form>
   </section>
@@ -70,7 +69,7 @@
     <small class="side-hint" id="newHint" hidden>Ends the match in progress (it stays saved)</small>
     <nav class="side-nav"><i class="nav-mark" aria-hidden="true"></i>
       <button id="goHome" data-nav="home">Home</button>
-      <button id="goSeason" data-nav="season">Season overview</button>
+      <button id="goSeason" data-nav="season">Season</button>
       <button id="goPlayers" data-nav="players">Players</button>
     </nav>
     <p class="side-foot">Saved on this iPad</p>
@@ -92,9 +91,11 @@
           <label class="btn-like">Import saved matches<input type="file" id="importFiles" accept=".zip,.csv,.json,application/zip" multiple class="vh"></label>
         </div>
         <p id="savedCount" class="muted small"></p>
+        <p id="notBacked" class="amber small" hidden></p>
       </div>
       <div id="homeMatches" class="match-list"></div>
     </div>
+    <div id="homeTrend"></div>
   </section>
 
   <!-- Every saved match, by month -->
@@ -105,14 +106,15 @@
 
   <!-- Season overview -->
   <section id="season" class="screen pane" hidden>
-    <header class="pane-head row-head"><h1>Season overview</h1>
+    <header class="pane-head row-head"><h1>Season</h1>
+      <div id="seasonTabs" class="seg sel" role="group" aria-label="Season page" data-glide-key="season-view"></div><div data-years></div>
       <select id="seasonComp" data-comp-pick aria-label="Competition"><option value="">All competitions</option><option>League</option><option>Championship</option><option>Challenge</option></select></header>
     <div id="seasonBody"></div>
   </section>
 
   <!-- Players, and one player's profile -->
   <section id="players" class="screen pane" hidden>
-    <header class="pane-head row-head"><h1>Players</h1>
+    <header class="pane-head row-head"><h1>Players</h1><div data-years></div>
       <select id="playersComp" data-comp-pick aria-label="Competition"><option value="">All competitions</option><option>League</option><option>Championship</option><option>Challenge</option></select></header>
     <div id="playersBody"></div>
   </section>

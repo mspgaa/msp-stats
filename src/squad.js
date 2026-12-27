@@ -34,19 +34,49 @@ export function togglePositionTag(position, tag) {
 
 const isPositionText = (text) => text.split(/[\s/+&]+/).every((w) => POSITIONS.test(w));
 
+// Text of a file saved from Excel or Numbers. UTF-8 if it really is, else the
+// older Windows encoding, so "Seán" never turns into "Se?n".
+export function decodeListFile(buffer) {
+  const bytes = new Uint8Array(buffer);
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) return new TextDecoder('utf-16le').decode(bytes);
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch { return new TextDecoder('windows-1252').decode(bytes); }
+}
+
+// Cells of one line. "Quoted" cells may hold commas.
+function splitLine(line) {
+  const out = [''];
+  let quoted = false;
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i];
+    if (quoted) {
+      if (c === '"' && line[i + 1] === '"') { out[out.length - 1] += '"'; i += 1; }
+      else if (c === '"') quoted = false;
+      else out[out.length - 1] += c;
+    } else if (c === '"' && !out.at(-1).trim()) { quoted = true; out[out.length - 1] = ''; }
+    else if (/[,\t;]/.test(c)) out.push('');
+    else out[out.length - 1] += c;
+  }
+  return out.map((p) => p.trim()).filter(Boolean);
+}
+// "Murphy, Sean" in one cell is surname first.
+const nameOrder = (name) => { const [last, first, more] = name.split(',').map((x) => x.trim()); return first && last && more == null ? `${first} ${last}` : name; };
+
+export const validNumber = (n) => Number.isInteger(n) && n >= 1 && n <= 99;
+
 // Turn pasted or imported text into players. One player per line, e.g.
 //   "14, Sean Murphy, FF"   or   "Sean Murphy\t14"   or just   "Sean Murphy"
 // A header line (one containing the word "name") is skipped.
 export function parseSquadText(text) {
   const players = [];
-  for (const raw of String(text).split(/\r?\n/)) {
-    const parts = raw.split(/[,\t;]/).map((p) => p.trim()).filter(Boolean);
-    if (!parts.length || parts.some((p) => /^name$/i.test(p))) continue;
-    const numPart = parts.find((p) => /^\d{1,2}$/.test(p));
-    const posParts = parts.filter((p) => p !== numPart && isPositionText(p));
-    const name = parts.filter((p) => p !== numPart && !posParts.includes(p)).join(' ').replace(/\s+/g, ' ');
+  for (const raw of String(text).replace(/^\ufeff/, '').split(/\r\n|\r|\n/)) {
+    const parts = splitLine(raw);
+    if (!parts.length || parts.some((p) => /^((player|full|first|last) ?)?name$/i.test(p))) continue;
+    const digits = parts.filter((p) => /^\d+$/.test(p));
+    const number = digits.map(Number).find(validNumber) ?? null;
+    const posParts = parts.filter((p) => !digits.includes(p) && isPositionText(p));
+    const name = parts.filter((p) => !digits.includes(p) && !posParts.includes(p)).map(nameOrder).join(' ').replace(/\s+/g, ' ');
     if (!name) continue;
-    players.push({ name, number: numPart ? Number(numPart) : null, position: posParts.join(' ').toUpperCase() });
+    players.push({ name, number, position: posParts.join(' ').toUpperCase() });
   }
   return players;
 }
@@ -98,6 +128,27 @@ export function surnameInitial(name) {
   return first ? `${surname} ${first[0].toUpperCase()}.` : surname;
 }
 
+// Button names for a whole team: "Murphy S." unless two would read the same,
+// then as much of the first name as it takes: "Murphy Sean", "Murphy Seam.".
+// Returns a Map of full name -> button name.
+export function buttonNames(names) {
+  const out = new Map(names.map((n) => [n, surnameInitial(n)]));
+  const groups = new Map();
+  for (const [n, short] of out) groups.set(short, [...(groups.get(short) ?? []), n]);
+  for (const same of groups.values()) {
+    if (same.length < 2) continue;
+    const given = new Map(same.map((n) => [n, n.trim().replace(/\s+/g, ' ').slice(0, -shortName(n).length).trim()]));
+    for (const n of same) {
+      const mine = given.get(n);
+      const others = same.filter((x) => x !== n).map((x) => given.get(x).toLowerCase());
+      let k = 1;
+      while (k < mine.length && (mine[k - 1] === ' ' || others.some((o) => o.startsWith(mine.slice(0, k).toLowerCase())))) k += 1;
+      if (mine) out.set(n, `${shortName(n)} ${mine.slice(0, k)}${k < mine.length ? '.' : ''}`);
+    }
+  }
+  return out;
+}
+
 // picks: { playerId: { role: 'start'|'sub'|'out', number } }
 // Returns the match-day lineup: starters first, then subs, each by number.
 export function buildLineup(squad, picks) {
@@ -111,6 +162,8 @@ export function buildLineup(squad, picks) {
 export function lineupProblems(lineup) {
   const problems = [];
   const missing = lineup.filter((p) => p.number == null || Number.isNaN(p.number));
+  const odd = lineup.filter((p) => !missing.includes(p) && !validNumber(p.number));
+  if (odd.length) problems.push(`Numbers go from 1 to 99: ${odd.map((p) => p.name).join(', ')}`);
   if (missing.length) problems.push(`No number for ${missing.map((p) => p.name).join(', ')}`);
   const seen = new Map();
   for (const p of lineup) {
@@ -160,7 +213,8 @@ export function fieldState(lineup, log) {
 
 // ---------- match-day team picker (drag onto positions) ----------
 // picks: { playerId: { role: 'start'|'sub', number } }. Not in picks = in the squad bank.
-// Starters' number IS their position (1-15). Subs get any free number from 16 up.
+// Starters' number IS their position (1-15). Subs get a free number from 16 up,
+// but can be given any number (1-15 too, when no one starts in it).
 
 export function nextSubNumber(picks, first = 16) {
   const used = new Set(Object.values(picks).filter((p) => p && p.role !== 'out').map((p) => p.number));
@@ -170,7 +224,8 @@ export function nextSubNumber(picks, first = 16) {
 }
 
 // Tidy picks from an older match: a starter needs a free slot 1-15, else they become a sub;
-// subs without a number get one. 'out' entries are dropped.
+// subs without a number get one, and a number that was typed is never changed
+// (a clash is shown instead, see pickClashes). 'out' entries are dropped.
 export function normalizePicks(picks, slots = 15) {
   const out = {};
   const taken = new Set();
@@ -181,12 +236,17 @@ export function normalizePicks(picks, slots = 15) {
       taken.add(p.number);
     }
   }
-  for (const [id, p] of entries) {
-    if (out[id]) continue;
-    const keep = p.role === 'sub' && Number.isInteger(p.number) && p.number > slots && !Object.values(out).some((q) => q.number === p.number);
-    out[id] = { role: 'sub', number: keep ? p.number : nextSubNumber(out, slots + 1) };
-  }
+  const subs = entries.filter(([id]) => !out[id]);
+  for (const [id, p] of subs) if (p.role === 'sub' && p.number != null) out[id] = { role: 'sub', number: p.number };
+  for (const [id] of subs) if (!out[id]) out[id] = { role: 'sub', number: nextSubNumber(out, slots + 1) };
   return out;
+}
+
+// Numbers worn by more than one picked player.
+export function pickClashes(picks) {
+  const seen = new Map();
+  for (const p of Object.values(picks)) if (p && p.role !== 'out' && p.number != null) seen.set(p.number, (seen.get(p.number) ?? 0) + 1);
+  return [...seen].filter(([, n]) => n > 1).map(([number]) => number).sort((a, b) => a - b);
 }
 
 // Move a player. target: { slot: n } | { sub: true } | { bank: true }.

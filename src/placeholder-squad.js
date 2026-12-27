@@ -1,6 +1,6 @@
 // Placeholder squad, loaded only when the squad list on the device is empty.
 // Numbers are just the order on the sheet, not shirt numbers.
-// Replace via "Edit squad list" (or delete this file's contents) once the real list is ready.
+// Replace via "Edit team list" (or delete this file's contents) once the real list is ready.
 export const PLACEHOLDER_SQUAD = `
 1, Muiris Ahern
 2, Shane Barry
