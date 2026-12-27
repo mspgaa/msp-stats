@@ -71,6 +71,13 @@ await click('#openHelp'); await report('help-sheet'); await page.screenshot({ pa
 await click('#openExport'); await report('export-sheet'); await click('#sheet [data-close]');
 await click('#nextHalf'); await report('half-sheet'); await click('#sheet [data-close]');
 await click('#viewToggle'); await page.waitForTimeout(300); await report('stats');
+// "At the finger": the panel, the block and the player question.
+await click('#viewToggle');
+await click('#openHelp'); await click('#sheet [data-open-layout]'); await click('#sheet [data-layout="finger"]'); await click('#sheet [data-close]');
+await page.clock.fastForward(MIN); await report('finger');
+await page.mouse.click(box.x + box.width * 0.8, box.y + box.height * 0.3); await report('finger-block');
+await click('[data-finger-kind="attack"]'); await click('#fingerBlock [data-attack="point"]'); await page.clock.fastForward(MIN); await report('finger-player');
+await click('#sheet [data-scorer="14"]'); await page.clock.fastForward(MIN); await click('[data-sub-start]'); await report('finger-sub'); await click('[data-sub-cancel]');
 console.log(errors);
 console.log(failed ? 'FAILED' : 'ALL OK');
 await b.close();

@@ -162,6 +162,7 @@
         <div class="dir-row"><div id="dirLabel" class="dir-label"></div><button id="flip" class="small">Flip ends</button></div>
         <div id="liveMsg" class="live-msg" role="status" hidden></div>
         <div id="pitch" class="pitch-wrap"></div>
+        <div id="fingerBlock" class="finger-block" role="group" aria-label="What happened here" hidden></div>
         <div id="sinbin" class="sinbin" aria-live="polite"></div>
         <button id="idleNudge" class="idle-nudge" hidden>Nothing logged for a while. Still logging? <b>Yes</b></button>
         <div id="filters" class="filters"></div>
@@ -201,6 +202,7 @@
   <!-- Look v3 (sidebar menu, calmer surfaces). After styles.css so it wins. -->
   <link rel="stylesheet" href="src/ui/look.css">
   <link rel="stylesheet" href="src/ui/menu-pages.css">
+  <link rel="stylesheet" href="src/ui/layout-finger.css">
   <!-- Menu motion (2026-12-16): glides instead of jumps, off the live screen only. -->
   <link rel="stylesheet" href="src/ui/motion.css">
   <script type="module" src="src/ui/app.js"></script>
