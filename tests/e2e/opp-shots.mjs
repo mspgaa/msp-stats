@@ -1,6 +1,6 @@
 // Scenario C (2026-12-13): logging the opposition's shots with a spot, no player.
 // Checks score, stats screen, edit/move, missing-spot check, CSV and the 5-page PDF.
-import { open, setupMatch, click, tapPitch, MIN, liveMeta } from './lib.mjs';
+import { OUT, open, setupMatch, click, tapPitch, MIN, liveMeta } from './lib.mjs';
 import { execSync } from 'node:child_process';
 const { browser, page, errors } = await open();
 const fails = [];
@@ -24,7 +24,7 @@ check('no player sheet after their shot', await page.locator('#sheet[open]').cou
 check('their score', await page.locator('#scoreThem').textContent(), '1-03 (6)');
 check('markers on the live pitch', await page.locator('#pitch .shot-score, #pitch .shot-miss').count(), 4);
 check('last event box', (await page.locator('.strip .last b').innerText()).includes('Wide'), true);
-await page.screenshot({ path: '/tmp/opp-live.png' });
+await page.screenshot({ path: OUT + '/opp-live.png' });
 // Edit: turn the last wide into dropped short, then give it a spot.
 await click(page, '.strip [data-recent]');
 await click(page, '[data-set-opp-shot="short"]');
@@ -51,7 +51,7 @@ await click(page, '[data-stats-map="shots-them"]'); await page.waitForTimeout(20
 check('stats map: their 5 spotted shots', await page.locator('#statsPitch .shot-score, #statsPitch .shot-miss').count(), 5);
 const scroll = await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight);
 check('stats view does not scroll', scroll, true);
-await page.screenshot({ path: '/tmp/opp-stats.png' });
+await page.screenshot({ path: OUT + '/opp-stats.png' });
 await click(page, '#viewToggle');
 // Export: Back button + PDF + data
 await click(page, '#openExport');
@@ -59,20 +59,20 @@ check('export has a Back button', await page.locator('#sheet .sheet-head [data-c
 // Half time = one page (JJ 2026-12-18): both shot maps + their frees.
 await click(page, '[data-pick-file="half"]'); await page.waitForSelector('[data-save-file]');
 const [dh] = await Promise.all([page.waitForEvent('download'), click(page, '[data-save-file]')]);
-await dh.saveAs('/tmp/opp-ht.pdf');
+await dh.saveAs(OUT + '/opp-ht.pdf');
 const ht = execSync('pdftotext -layout /tmp/opp-ht.pdf -').toString().replace(/ +/g, ' ');
 check('HT PDF is one page', execSync('pdfinfo /tmp/opp-ht.pdf').toString().match(/Pages:\s+(\d+)/)[1], '1');
 check('HT PDF both shot maps', /MSP SHOTS/.test(ht) && /SHOTS \(AT OUR GOAL\)/.test(ht) && /KICKOUTS: WHO WON THEM/.test(ht) && /HOW MSP LOST THE BALL/.test(ht), true);
 await click(page, '[data-pick-file="full"]'); await page.waitForSelector('[data-save-file]');
 const [dl] = await Promise.all([page.waitForEvent('download'), click(page, '[data-save-file]')]);
-await dl.saveAs('/tmp/opp-ft.pdf');
+await dl.saveAs(OUT + '/opp-ft.pdf');
 const txt = execSync('pdftotext -layout /tmp/opp-ft.pdf -').toString().replace(/ +/g, ' ');
 check('PDF has 5 pages', /page 5 of 5/.test(txt), true);
 check('PDF their shooting page', /page 3 of 5: .+ shooting/.test(txt) && /SCORES FROM SHOTS/.test(txt) && /SHOT MAP \(SHOOTING AT OUR GOAL\)/.test(txt) && /3\/6/.test(txt), true);
 check('PDF half-by-half row', / shots \(scored\) 6 \(3\)/.test(txt), true);
 await click(page, '[data-pick-file="zip"]'); await page.waitForSelector('[data-save-file]');
 const [dz] = await Promise.all([page.waitForEvent('download'), click(page, '[data-save-file]')]);
-await dz.saveAs('/tmp/opp.zip');
+await dz.saveAs(OUT + '/opp.zip');
 execSync('rm -rf /tmp/oppzip && mkdir /tmp/oppzip && cd /tmp/oppzip && unzip -q /tmp/opp.zip');
 const csv = execSync('cat /tmp/oppzip/*_events.csv').toString().trim().split('\n');
 const head = csv[0].split(',');

@@ -1,6 +1,6 @@
 // Every screen must fit without scrolling. Usage: node tests/e2e/fit.mjs [WxHxSAFE]
 // Default 1180x688x20 = JJ's iPad in Safari with the tab bar. Also try 1180x747x0, 1180x796x20 (Home Screen app).
-import { createRequire } from 'node:module';
+import { BASE, createRequire } from 'node:module';
 const { chromium } = createRequire(import.meta.url)('playwright');
 const [W, H, SAFE] = (process.argv[2] || '1180x688x20').split('x').map(Number);
 const MIN = 60000;
@@ -11,7 +11,7 @@ const errors = []; page.on('pageerror', (e) => errors.push(String(e)));
 const start = Date.parse('2026-12-10T19:30:00Z');
 await page.clock.install({ time: start }); await page.clock.pauseAt(start);
 await page.addInitScript((s) => { document.addEventListener('DOMContentLoaded', () => document.documentElement.style.setProperty('--safe-b', `${s}px`)); }, SAFE);
-await page.goto('http://localhost:8000/'); await page.waitForSelector('#home:not([hidden])');
+await page.goto(BASE); await page.waitForSelector('#home:not([hidden])');
 const click = (s) => page.locator(s).first().click();
 let failed = 0;
 const report = async (name) => {
@@ -66,7 +66,7 @@ await click('#oppScoreBtn'); await page.waitForSelector('[data-mode="oppshot"].o
 await page.mouse.click(box.x + box.width * 0.2, box.y + box.height * 0.5); await click('[data-oppshot="wide"]'); await report('live-oppshot-logged'); await click('[data-mode="attack"]');
 await click('#clockAdjust'); await report('clock-sheet'); await click('#sheet [data-close]');
 await click('#openEvents'); await report('events-sheet'); await click('#sheet [data-close]');
-await click('#openHelp'); await report('help-sheet'); await page.screenshot({ path: '/tmp/help.png' }); await click('#sheet [data-close]');
+await click('#openHelp'); await report('help-sheet'); await page.screenshot({ path: OUT + '/help.png' }); await click('#sheet [data-close]');
 await click('#openExport'); await report('export-sheet'); await click('#sheet [data-close]');
 await click('#nextHalf'); await report('half-sheet'); await click('#sheet [data-close]');
 await click('#viewToggle'); await page.waitForTimeout(300); await report('stats');

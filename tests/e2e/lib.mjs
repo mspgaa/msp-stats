@@ -2,7 +2,8 @@
 import { createRequire } from 'node:module';
 export const { chromium } = createRequire(import.meta.url)('playwright');
 export const MIN = 60000;
-export const BASE = 'http://localhost:8000/';
+export const BASE = process.env.BASE_URL || 'http://localhost:8000/';
+export const OUT = process.env.OUT_DIR || '/tmp'; // screenshots and files
 
 export async function open({ start = Date.parse('2026-12-10T19:30:00Z'), sw = 'block' } = {}) {
   const browser = await chromium.launch();
@@ -62,7 +63,7 @@ export async function setupMatch(page, { opp = null, starters = 15, subs = 8, tu
     await click(page, '.tp-subs h4');
   }
   if (notes) await page.locator('#fNotes').fill(notes);
-  await page.screenshot({ path: '/tmp/setup-full.png' });
+  await page.screenshot({ path: OUT + '/setup-full.png' });
   await click(page, '#setupSubmit');
   await page.waitForSelector('#live:not([hidden])');
 }

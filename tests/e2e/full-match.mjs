@@ -1,6 +1,6 @@
 // A full match (2 halves + extra time) driven through the real UI, then every
 // number checked against hand counts worked out in the comments.
-import { open, setupMatch, click, tapPitch, MIN, lineup, liveMeta } from './lib.mjs';
+import { OUT, open, setupMatch, click, tapPitch, MIN, lineup, liveMeta } from './lib.mjs';
 import { writeFileSync, readFileSync } from 'node:fs';
 import { execSync } from 'node:child_process';
 
@@ -161,7 +161,7 @@ await click(page, '#viewToggle');
 await page.waitForTimeout(400);
 await shot('stats-view');
 const statsText = await page.locator('#statsView').innerText();
-writeFileSync('/tmp/sim-statsview.txt', statsText);
+writeFileSync(OUT + '/sim-statsview.txt', statsText);
 const scroll = await page.evaluate(() => [document.documentElement.scrollHeight, innerHeight, document.querySelector('#statsView').scrollHeight, document.querySelector('#statsView').clientHeight]);
 check('stats view does not scroll', scroll[0] <= scroll[1] && scroll[2] <= scroll[3] + 1, true);
 await click(page, '#viewToggle');
@@ -175,14 +175,14 @@ await page.waitForSelector('#home:not([hidden])');
 // ---------- hand counts ----------
 check('scoreboard us', await page.locator('.mr-score').first().innerText(), '2-11 (17)\n1-04 (7)');
 const { meta, log } = await liveMeta(page);
-writeFileSync('/tmp/sim-match.json', JSON.stringify({ meta, log }, null, 1));
+writeFileSync(OUT + '/sim-match.json', JSON.stringify({ meta, log }, null, 1));
 check('played half lengths (min)', Object.values(meta.clock.played).map((v) => v / MIN), [36, 35, 10.5, 10]);
 check('status', meta.status, 'finished');
 
 execSync(`cd /tmp && rm -rf simzip && mkdir simzip && cd simzip && unzip -q ${zipPath}`);
 const csvFile = execSync('ls /tmp/simzip/*.csv').toString().trim();
-writeFileSync('/tmp/sim-ft.txt', execSync(`pdftotext -layout ${ftPdf} -`).toString());
-writeFileSync('/tmp/sim-ht.txt', execSync(`pdftotext -layout ${htPdf} -`).toString());
+writeFileSync(OUT + '/sim-ft.txt', execSync(`pdftotext -layout ${ftPdf} -`).toString());
+writeFileSync(OUT + '/sim-ht.txt', execSync(`pdftotext -layout ${htPdf} -`).toString());
 {
   const rows = readFileSync(csvFile, 'utf8').trim().split('\n').map((l) => l.split(','));
   const h = rows[0]; const col = (r, k) => r[h.indexOf(k)];
@@ -191,10 +191,10 @@ writeFileSync('/tmp/sim-ht.txt', execSync(`pdftotext -layout ${htPdf} -`).toStri
   check('every kickout has a spot (nudge never eats a tap)', ev.filter((r) => col(r, 'event_type') === 'kickout' && col(r, 'x') === '').length, 0);
   check('deleted rows kept', ev.filter((r) => col(r, 'deleted') === '1').length, 3);
 }
-await page.screenshot({ path: '/tmp/sim-home.png' });
-await click(page, '[data-past]'); await page.waitForTimeout(300); await page.screenshot({ path: '/tmp/sim-past.png' });
+await page.screenshot({ path: OUT + '/sim-home.png' });
+await click(page, '[data-past]'); await page.waitForTimeout(300); await page.screenshot({ path: OUT + '/sim-past.png' });
 await click(page, '#sheet [data-close]');
-await click(page, '#goSeason'); await page.waitForTimeout(300); await page.screenshot({ path: '/tmp/sim-season.png' });
+await click(page, '#goSeason'); await page.waitForTimeout(300); await page.screenshot({ path: OUT + '/sim-season.png' });
 console.log('csv', csvFile, 'errors', errors.filter((e) => !e.includes('Offline copy')));
 console.log(fails.length ? `${fails.length} FAILED: ${fails.join('; ')}` : 'ALL OK');
 await browser.close();

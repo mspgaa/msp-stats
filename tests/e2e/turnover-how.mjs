@@ -3,7 +3,7 @@
 // sideline, own error, tackle / block. Won: tackle / block, their error,
 // free / sideline. Checks the strip, the player-sheet order, the edit sheet,
 // the stats screen, no scrolling and the PDF page.
-import { open, setupMatch, click, MIN } from './lib.mjs';
+import { OUT, open, setupMatch, click, MIN } from './lib.mjs';
 import { execSync } from 'node:child_process';
 const { browser, page, errors } = await open();
 const fails = [];
@@ -18,7 +18,7 @@ let el = 0; const at = async (m) => { await page.clock.fastForward(m * MIN - el)
 // 1. Attack ended in a turnover, player picked first -> lost buttons straight away.
 await at(1); await click(page, '[data-field-player="10"]'); await click(page, '[data-attack="turnover"]');
 check('attack turnover: 4 lost buttons', await hows(), ['Free given away', 'Sideline', 'Own error', 'Contact / tackle']);
-await page.screenshot({ path: '/tmp/to-how-lost.png' });
+await page.screenshot({ path: OUT + '/to-how-lost.png' });
 await click(page, '[data-to-how="sideline"]');
 check('buttons gone after a tap', await page.locator('[data-to-how]').count(), 0);
 check('last event says sideline', (await last()).includes('(sideline)'), true);
@@ -45,10 +45,10 @@ check('how buttons time out', await page.locator('[data-to-how]').count(), 0);
 // 4b. No single player (JJ 2026-12-23): plain button, then the How? strip as after a player.
 await at(4.5); await click(page, '[data-to="won"]');
 check('sheet buttons', await page.locator('#sheet .row.end button').allInnerTexts(), ['Cancel turnover', 'No single player', 'Unsure']);
-await page.waitForTimeout(600); await page.screenshot({ path: '/tmp/to-noplayer-sheet.png' });
+await page.waitForTimeout(600); await page.screenshot({ path: OUT + '/to-noplayer-sheet.png' });
 await click(page, '#sheet [data-scorer-none]');
 check('how strip after No single player', (await hows()).length, 3);
-await page.screenshot({ path: '/tmp/to-noplayer-how.png' });
+await page.screenshot({ path: OUT + '/to-noplayer-how.png' });
 await click(page, '[data-to-how="error"]');
 check('last event: No player, their error', (await last()).includes('No player · Turnover won (their error)'), true);
 
@@ -68,7 +68,7 @@ const st = await page.locator('#statsTables').innerText();
 const line = (label) => st.split('\n').find((l) => l.startsWith(label))?.replace(/\s+/g, ' ');
 check('stats: lost free / sideline / error / tackle', line('Lost: free / sideline / error / contact')?.endsWith('1 / 1 / 0 / 1'), true);
 check('stats view does not scroll', await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight), true);
-await page.screenshot({ path: '/tmp/to-how-stats.png' });
+await page.screenshot({ path: OUT + '/to-how-stats.png' });
 // Map switcher (JJ 2026-12-18): our shots by default, then each tracked map.
 check('map buttons', await page.locator('[data-stats-map]').allInnerTexts(), ['MSP shots', 'MSP KOs', 'ABK KOs']);
 await click(page, '[data-stats-map="ko-them"]');
@@ -80,12 +80,12 @@ await click(page, '#viewToggle');
 await click(page, '#openExport');
 await click(page, '[data-pick-file="half"]'); await page.waitForSelector('[data-save-file]');
 const [dh] = await Promise.all([page.waitForEvent('download'), click(page, '[data-save-file]')]);
-await dh.saveAs('/tmp/to-how-ht.pdf');
+await dh.saveAs(OUT + '/to-how-ht.pdf');
 const ht = execSync('pdftotext -layout /tmp/to-how-ht.pdf -').toString().replace(/ +/g, ' ');
 check('HT PDF: frees given away tile + how lost bars', /FREES GIVEN AWAY/.test(ht) && /Sideline 1/.test(ht) && /Contact \/ tackle 1/.test(ht) && /Not recorded 1/.test(ht), true);
 await click(page, '[data-pick-file="full"]'); await page.waitForSelector('[data-save-file]');
 const [dl] = await Promise.all([page.waitForEvent('download'), click(page, '[data-save-file]')]);
-await dl.saveAs('/tmp/to-how-ft.pdf');
+await dl.saveAs(OUT + '/to-how-ft.pdf');
 const txt = execSync('pdftotext -layout /tmp/to-how-ft.pdf -').toString().replace(/ +/g, ' ');
 check('PDF: how lost panel', /HOW MSP LOST THE BALL/.test(txt) && /Sideline 1 0 1/.test(txt) && /Contact \/ tackle 1 0 1/.test(txt) && /Not recorded 1 0 1/.test(txt), true);
 check('PDF: how won line', /Won: tackle \/ block 1, their error 1, free \/ sideline 0/.test(txt), true);

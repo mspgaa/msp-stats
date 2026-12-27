@@ -1,5 +1,5 @@
 // Scenario B: no team list, kickouts + turnovers off, player-on-attack off.
-import { open, setupMatch, click, tapPitch, MIN, liveMeta } from './lib.mjs';
+import { OUT, open, setupMatch, click, tapPitch, MIN, liveMeta } from './lib.mjs';
 import { execSync } from 'node:child_process';
 const { browser, page, errors } = await open();
 const fails = [];
@@ -21,17 +21,17 @@ await at(4.5);
 check('binned number marked', await page.locator('[data-player="3"].binned').count(), 1);
 await at(36); await click(page, '#nextHalf');
 check('half sheet lists the shot with no player', (await page.locator('#sheet .ev-row').allInnerTexts()).join('|').includes('missing player'), true);
-await page.screenshot({ path: '/tmp/simb-half.png' });
+await page.screenshot({ path: OUT + '/simb-half.png' });
 await click(page, '[data-pick-file="half"]'); await page.waitForSelector('[data-save-file]');
 const [dl] = await Promise.all([page.waitForEvent('download'), click(page, '[data-save-file]')]);
-await dl.saveAs('/tmp/simb-ht.pdf');
+await dl.saveAs(OUT + '/simb-ht.pdf');
 const ht = execSync('pdftotext -layout /tmp/simb-ht.pdf -').toString().replace(/ +/g, ' ');
 check('HT PDF: one page, kickouts not tracked, lost in attack', /Where we stand/.test(ht) && ht.includes('not tracked this match') && /TURNOVERS LOST IN ATTACK/.test(ht), true);
 // The full report (pages 1-4) at this point.
 await click(page, '#sheet [data-close]'); await click(page, '#openExport');
 await click(page, '[data-pick-file="full"]'); await page.waitForSelector('[data-save-file]');
 const [df] = await Promise.all([page.waitForEvent('download'), click(page, '[data-save-file]')]);
-await df.saveAs('/tmp/simb-ft.pdf');
+await df.saveAs(OUT + '/simb-ft.pdf');
 const txt = execSync('pdftotext -layout /tmp/simb-ft.pdf -').toString().replace(/ +/g, ' ');
 check('PDF says kickouts not tracked', txt.includes("weren't tracked this match"), true);
 check('PDF turnovers not tracked shows lost in attack', /LOST IN ATTACK/.test(txt) && txt.includes('Turnovers in attack 1'), true);
