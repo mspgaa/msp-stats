@@ -1,4 +1,4 @@
-import { open, setupMatch, click, tapPitch, MIN, liveMeta } from './lib.mjs';
+import { open, setupMatch, click, tapTwice, tapPitch, MIN, liveMeta } from './lib.mjs';
 const { browser, page, errors } = await open();
 const fails = [];
 const check = (w, g, x) => { const ok = JSON.stringify(g) === JSON.stringify(x); console.log(`${ok ? 'ok  ' : 'FAIL'} ${w}: ${JSON.stringify(g)}${ok ? '' : ` (want ${JSON.stringify(x)})`}`); if (!ok) fails.push(w); };
@@ -27,17 +27,17 @@ check('flip mid-half arms first', [await page.locator('#flip').textContent(), aw
 await page.clock.fastForward(5000);
 check('arm wears off', await page.locator('#flip').textContent(), 'Flip ends');
 await click(page, '#stripUndo');
-check('undo shows redo', (await page.locator('#strip .last').innerText()).replace(/\s+/g, ' '), "Undone: 1' Lloyd G. · Point Tap Redo to put it back Redo");
+check('undo shows redo', (await page.locator('#strip .last').innerText()).replace(/\s+/g, ' '), "Undone: Point 1' Lloyd G. Redo");
 check('score after undo', await page.locator('#scoreUs').textContent(), '0-00 (0)');
 await click(page, '#stripRedo');
 check('score after redo', await page.locator('#scoreUs').textContent(), '0-01 (1)');
 await click(page, '[data-sub-start]'); await click(page, '[data-sub-on] >> nth=0'); await click(page, '[data-field-player="9"]');
-check('sub label', (await page.locator('#strip .tx b').innerText()), "1' McAlinden C. on for Hassett B.");
+check('sub label', (await page.locator('#strip .tx').innerText()).split('\n'), ['McAlinden C. on', "1' Hassett B. off"]);
 await click(page, '[data-card-start]'); await click(page, '[data-card-colour="black"]'); await click(page, '[data-card-player="14"]'); await click(page, '[data-card-log]');
-check('card label', (await page.locator('#strip .tx b').innerText()), "1' Black card: Lloyd G.");
+check('card label', (await page.locator('#strip .tx').innerText()).split('\n'), ['Black card', "1' Lloyd G."]);
 // finish quickly, then delete it
-await click(page, '#nextHalf'); await click(page, '[data-confirm-half]');
-await click(page, '#nextHalf'); await click(page, '[data-end-match]'); await click(page, '[data-end-match]');
+await click(page, '#nextHalf'); await tapTwice(page, '[data-confirm-half]');
+await click(page, '#nextHalf'); await tapTwice(page, '[data-end-match]');
 await page.waitForSelector('#home:not([hidden])');
 await click(page, '[data-past]');
 // Delete needs a 1-second hold: a tap or a short press does nothing.

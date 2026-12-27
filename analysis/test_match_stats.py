@@ -188,3 +188,9 @@ def test_report_copes_with_a_sparse_match_and_extra_time():
     assert m.halves == [1, 2, 3, 4] and m.length_s == (35 + 35 + 10 + 10) * 60
     page = match_report.build_html(m)
     assert "ET 1st" in page and "not tracked" in page
+
+
+def test_events_stay_in_tap_order_when_the_clock_is_moved_back():
+    m = match([row(2, 1, 19.4), row(1, 1, 20, "turnover", "won", player=5), row(3, 2, 1)])
+    assert list(m.events["seq"]) == [1, 2, 3]
+    assert all(g["minutes"] >= 0 for g in ms.droughts(m))

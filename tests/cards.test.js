@@ -39,6 +39,19 @@ test('red card: off for the rest of the match, and ends any sin bin', () => {
   assert.equal(cardState(log, 1, 13 * MIN).ours.men, 14); // not 13
 });
 
+test('clock moved back after a card: he is still off, and earlier events are not touched', () => {
+  const { log, mk } = makeLog();
+  const before = mk('attack', 'point', {}, { timeMs: 19 * MIN });
+  mk('card', 'red', { team: 'ours', player: 5 }, { timeMs: 20 * MIN });
+  mk('card', 'black', { team: 'theirs' }, { timeMs: 20 * MIN });
+  const after = mk('attack', 'wide', {}, { timeMs: 19.5 * MIN });
+  const live = cardState(log, 1, 19.5 * MIN, {}, CONFIG, true);
+  assert.equal(live.ours.men, 14);
+  assert.equal(live.theirs.binned[0].leftMs, 10 * MIN);
+  assert.deepEqual(menAt(log, before), { us: 15, them: 15 });
+  assert.deepEqual(menAt(log, after), { us: 14, them: 14 });
+});
+
 test('yellow card: no one off', () => {
   const { log, mk } = makeLog();
   mk('card', 'yellow', { team: 'ours', player: 3 }, { timeMs: 5 * MIN });

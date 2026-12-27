@@ -9,7 +9,7 @@ const { browser, page, errors } = await open();
 const fails = [];
 const check = (what, got, want) => { const ok = JSON.stringify(got) === JSON.stringify(want); console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}: ${JSON.stringify(got)}${ok ? '' : ` (want ${JSON.stringify(want)})`}`); if (!ok) fails.push(what); };
 const hows = () => page.locator('[data-to-how]').allInnerTexts();
-const last = () => page.locator('.strip .last b').innerText();
+const last = () => page.locator('.strip .last .tx').innerText();
 
 await setupMatch(page); // turnovers on, chains off
 await click(page, '#clockToggle');
@@ -21,7 +21,7 @@ check('attack turnover: 4 lost buttons', await hows(), ['Free given away', 'Side
 await page.screenshot({ path: OUT + '/to-how-lost.png' });
 await click(page, '[data-to-how="sideline"]');
 check('buttons gone after a tap', await page.locator('[data-to-how]').count(), 0);
-check('last event says sideline', (await last()).includes('(sideline)'), true);
+check('last event says sideline', (await last()).includes(', sideline'), true);
 
 // 2. T/O lost with no player: player sheet first, how only after the pick.
 await at(2); await click(page, '[data-to="lost"]');
@@ -30,11 +30,11 @@ check('no how buttons while picking', await page.locator('[data-to-how]').count(
 await click(page, '#sheet [data-scorer="4"]');
 check('T/O lost: how after the player', (await hows()).length, 4);
 await click(page, '[data-to-how="free"]');
-check('last event says free given away', (await last()).includes('(free given away)'), true);
+check('last event says free given away', (await last()).includes(', free given away'), true);
 
 // 3. T/O won (chains off): 3 won buttons, Unsure in the sheet still asks how.
 await at(3); await click(page, '[data-to="won"]'); await click(page, '#sheet [data-scorer-skip]');
-check('T/O won: 3 won buttons', await hows(), ['Tackle / block', 'Their error', 'Free / sideline']);
+check('T/O won: 3 won buttons', await hows(), ['Free / sideline', 'Their error', 'Tackle / block']);
 await click(page, '[data-to-how="forced"]');
 
 // 4. Skipped: times out, logging never waits.
@@ -50,7 +50,7 @@ await click(page, '#sheet [data-scorer-none]');
 check('how strip after No single player', (await hows()).length, 3);
 await page.screenshot({ path: OUT + '/to-noplayer-how.png' });
 await click(page, '[data-to-how="error"]');
-check('last event: No player, their error', (await last()).includes('No player · Turnover won (their error)'), true);
+check('last event: No player, their error', (await last()).split('\n'), ['Turnover won', "4' No player, their error"]);
 
 // 5. Another attack turnover, typed then changed in the edit sheet.
 await at(5); await click(page, '[data-field-player="14"]'); await click(page, '[data-attack="turnover"]');
@@ -59,6 +59,8 @@ await click(page, '[data-to-how="error"]');
 // Edit sheet: tap the last-event box, change to tackle / block.
 await click(page, '.strip .last');
 check('edit sheet: how was it lost', await page.locator('#sheet [data-set-how]').count(), 4);
+check('edit sheet fits, Done in reach', await page.evaluate(() => { const s = document.querySelector('#sheet'); return s.scrollHeight <= s.clientHeight + 1; }), true);
+await page.screenshot({ path: OUT + '/to-edit.png' });
 await click(page, '#sheet [data-set-how="forced"]');
 check('edit keeps the change', (await page.locator('#sheet [data-set-how].on').innerText()), 'Contact / tackle');
 await click(page, '#sheet [data-close]');

@@ -34,7 +34,7 @@ def normal_half_s(half: int, header: dict | None = None) -> float:
 @dataclass
 class Match:
     header: dict
-    events: pd.DataFrame  # active (not deleted) rows, sorted by time, with t (s since throw-in)
+    events: pd.DataFrame  # active (not deleted) rows, in the order logged, with t (s since throw-in)
     half_len_s: dict = field(default_factory=dict)  # real length of each half played
 
     @property
@@ -88,7 +88,8 @@ def make_match(header: dict, events: pd.DataFrame) -> Match:
         acc += half_len[h]
     ev["t"] = ev["half"].map(starts) + ev["match_time_s"].astype(float)
     ev["minute"] = (ev["match_time_s"] // 60).astype(int)
-    sort_cols = ["t", "seq"] if "seq" in ev else ["t"]
+    # Match order is half, then the order tapped (like the app): the clock can be moved back mid-half.
+    sort_cols = ["half", "seq"] if "seq" in ev else ["t"]
     ev = ev.sort_values(sort_cols, kind="stable").reset_index(drop=True)
     ev["points"] = 0
     att = ev["event_type"] == "attack"
@@ -428,7 +429,7 @@ def scoring_runs(m: Match, min_points: int = 3) -> pd.DataFrame:
 def droughts(m: Match, team: str = "us") -> list[dict]:
     """Longest spells without a score by `team` (throw-in and full time count as edges)."""
     f = _undo_corrections(score_flow(m))
-    times = [0.0, *f.loc[f["team"] == team, "t"].tolist(), m.length_s]
+    times = sorted([0.0, *f.loc[f["team"] == team, "t"].tolist(), m.length_s])
     gaps = [{"start": a, "end": b, "minutes": (b - a) / 60} for a, b in zip(times, times[1:])]
     return sorted(gaps, key=lambda g: -g["minutes"])
 

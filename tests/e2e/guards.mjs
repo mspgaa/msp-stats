@@ -14,7 +14,7 @@ await at(1); await tapPitch(page, 14, 28); await click(page, '[data-ko="1-clean"
 await page.clock.fastForward(1000); el += 1000;
 await tapPitch(page, 14, 26); await click(page, '[data-ko="1-clean"]');
 check('second kickout in a row not logged', (await active()).filter((e) => e.type === 'kickout').length, 1);
-check('banner warns', (await page.locator('#banner').innerText()).includes('Tap again'), true);
+check('banner warns', (await page.locator('#liveMsg').innerText()).includes('Tap again'), true);
 // Tap again within a few seconds: logged (a real second kickout).
 await page.clock.fastForward(1500); el += 1500;
 await click(page, '[data-ko="1-clean"]');
@@ -34,7 +34,7 @@ await click(page, '[data-mode="attack"]');
 await at(5); await click(page, '[data-field-player="14"]'); await tapPitch(page, 20, 30); await click(page, '[data-attack="point"]');
 let ev = (await active()).at(-1);
 check('our shot in own half flipped', [Math.round(ev.x), Math.round(ev.y)], [65, 110]);
-check('banner says moved', (await page.locator('#banner').innerText()).includes('moved'), true);
+check('banner says moved', (await page.locator('#liveMsg').innerText()).includes('moved'), true);
 await at(6); await click(page, '[data-field-player="14"]'); await tapPitch(page, 40, 60); await click(page, '[data-attack="turnover"]');
 ev = (await active()).at(-1);
 check('attack turnover spot left alone', [Math.round(ev.x), Math.round(ev.y)], [40, 60]);
