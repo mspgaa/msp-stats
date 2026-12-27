@@ -19,6 +19,8 @@ import html
 import math
 import shutil
 import subprocess
+from collections import Counter
+from dataclasses import replace
 from datetime import date as Date
 from pathlib import Path
 
@@ -32,6 +34,7 @@ TEAM = "MSP"
 SEASON_METRICS = [("conversion", "Attack conversion"), ("shot_accuracy", "Shot accuracy"),
                   ("ko_kept", f"{TEAM} kickouts kept"), ("their_ko_won", "Their kickouts won")]
 MIN_SHOTS_FOR_XP = 60  # expected points need this many season shots to mean anything
+MIN_OTHERS = 3  # "season avg" needs this many other matches with the number
 
 
 def esc(v) -> str:
@@ -55,7 +58,7 @@ def nice_date(s) -> str:
         d = Date.fromisoformat(str(s)[:10])
         return f"{d:%a} {d.day} {d:%b %Y}"  # no %-d: it fails on Windows
     except ValueError:
-        return str(s or "")
+        return str(s or "No date")
 
 
 def short_name(name: str) -> str:
@@ -65,43 +68,51 @@ def short_name(name: str) -> str:
 
 # ---------- per-match headline numbers (also used for the season comparison) ----------
 
-def headline(m: ms.Match) -> dict:
-    a = ms.attack_numbers(m.events)
-    sh = ms.shots(m)
-    k = ms.kickouts(m)
+def headline(m: ms.Match, for_average: bool = False) -> dict:
+    """for_average leaves out what was marked "not confident". The score always counts everything."""
+    x = replace(m, events=stats.drop_unreliable(m.events)) if for_average else m
+    att = ms.without_flagged(m, "attacks", "shots") if for_average else m  # whole halves, see stats.drop_flagged_halves
+    a = ms.attack_numbers(att.events)
+    sh = ms.shots(x)
+    k = ms.kickouts(x)
     ours, theirs = ms.kickout_summary(k, "ours"), ms.kickout_summary(k, "theirs")
     sc = ms.score_summary(m)
     play = sh[sh["source"] == "play"]
     free = sh[sh["source"] == "free"]
-    to = ms.turnover_summary(m)
-    opp = ms.opp_shots(m)
+    opp = ms.opp_shots(x)
     return {"match_id": m.header.get("match_id"), "date": m.header.get("date"), "opposition": m.header.get("opposition"),
             "us": sc["us"]["total"], "them": sc["them"]["total"], **a,
             "play_accuracy": ms.ratio(int(play["scored"].sum()), len(play)), "free_accuracy": ms.ratio(int(free["scored"].sum()), len(free)),
             "ko_kept": ours["kept_pct"] if m.is_tracked("kickouts_ours") else math.nan,
             "their_ko_won": theirs["we_won_pct"] if m.is_tracked("kickouts_theirs") else math.nan,
-            "opp_accuracy": ms.ratio(int(opp["scored"].sum()), len(opp)),
-            "to_balance": to["balance"] if to["tracked"] else math.nan}
+            "opp_accuracy": ms.ratio(int(opp["scored"].sum()), len(opp))}
 
 
 def season_table(all_matches: list[ms.Match]) -> pd.DataFrame:
-    return pd.DataFrame([headline(x) for x in all_matches])
+    return pd.DataFrame([headline(x, for_average=True) for x in all_matches])
+
+
+def season_averages(season: pd.DataFrame | None, match_id) -> dict:
+    """Average of the OTHER matches, only for numbers at least MIN_OTHERS of them have."""
+    if season is None:
+        return {}
+    others = season[season["match_id"] != match_id].select_dtypes("number")
+    return {c: others[c].mean() for c in others if others[c].notna().sum() >= MIN_OTHERS}
 
 
 # ---------- auto takeaways ----------
 
-def takeaways(m: ms.Match, hl: dict, avg: dict | None, sh: pd.DataFrame, k: pd.DataFrame, them: str) -> list[str]:
-    """Short coaching lines, each backed by a number. Rules, not AI: check them against the video."""
+def takeaways(m: ms.Match, hl: dict, avg: dict, sh: pd.DataFrame, k: pd.DataFrame, them: str) -> list[str]:
+    """Short lines of counts: what happened, never why or what to do about it."""
     out: list[tuple[int, str]] = []
     L = lambda p, s: out.append((p, s))  # noqa: E731
 
     # attack conversion vs season
     if hl["attacks"]:
         line = f"Converted <b>{frac(hl['scores'], hl['attacks'])}</b> attacks ({pct(hl['conversion'])})"
-        if avg and not math.isnan(avg.get("conversion", math.nan)):
-            d = hl["conversion"] - avg["conversion"]
-            line += f", {'up' if d >= 0 else 'down'} {abs(d) * 100:.0f} pts on the season average ({pct(avg['conversion'])})"
-        line += f"; {hl['n_turnover']} attacks died with a turnover, {hl['n_wide'] + hl['n_short'] + hl['n_blocked']} with a miss."
+        if "conversion" in avg:
+            line += f", season avg {pct(avg['conversion'])}"
+        line += f"; {hl['n_turnover']} attacks ended in a turnover, {hl['n_wide'] + hl['n_short'] + hl['n_blocked']} in a miss."
         L(10, line)
 
     # misses
@@ -109,18 +120,17 @@ def takeaways(m: ms.Match, hl: dict, avg: dict | None, sh: pd.DataFrame, k: pd.D
     if len(sh) >= 6:
         short, blk = int((sh["outcome"] == "short").sum()), int((sh["outcome"] == "blocked").sum())
         if short >= 3:
-            L(7, f"<b>{short}</b> shots dropped short: range or shot selection.")
+            L(7, f"<b>{short}</b> of {len(sh)} shots dropped short.")
         if blk >= 3:
-            L(7, f"<b>{blk}</b> shots blocked: shooting under pressure, work the extra pass.")
+            L(7, f"<b>{blk}</b> of {len(sh)} shots were blocked.")
     arc = st.loc["Beyond the arc (2-pt)"].to_dict()
     ins = st.loc["Inside the arc"].to_dict()
     if arc["shots"] >= 3 and ins["shots"]:
-        better = arc["pts_per_shot"] >= ins["pts_per_shot"]
-        L(6, f"2-point attempts: <b>{arc['points']} pts from {arc['shots']}</b> ({num(arc['pts_per_shot'], 2)} per shot) v "
-             f"{num(ins['pts_per_shot'], 2)} per shot inside the arc. {'Worth it.' if better else 'Inside the arc paid better.'}")
+        L(6, f"2-point attempts: <b>{arc['points']} pts from {arc['shots']}</b> ({num(arc['pts_per_shot'], 2)} per shot); "
+             f"inside the arc {ins['points']} pts from {ins['shots']} ({num(ins['pts_per_shot'], 2)} per shot).")
     fp = st.loc["From frees"].to_dict()
-    if fp["shots"] >= 3 and fp["accuracy"] < 0.7:
-        L(8, f"Frees: only <b>{frac(fp['scores'], fp['shots'])}</b> scored ({pct(fp['accuracy'])}).")
+    if fp["shots"] >= 3:
+        L(8, f"Frees: <b>{frac(fp['scores'], fp['shots'])}</b> scored ({pct(fp['accuracy'])}).")
 
     # kickouts
     if m.is_tracked("kickouts_ours"):
@@ -129,9 +139,6 @@ def takeaways(m: ms.Match, hl: dict, avg: dict | None, sh: pd.DataFrame, k: pd.D
         if ko["total"] >= 5:
             parts = ", ".join(f"{d} {frac(v['kept'], v['n'])}" for d, v in dep.items() if v["n"])
             L(9, f"{TEAM} kickouts: kept <b>{frac(ko['kept'], ko['total'])}</b> ({pct(ko['kept_pct'])}). By length: {parts}.")
-            s, lg = dep["short"], dep["long"]
-            if lg["n"] >= 3 and s["n"] >= 3 and s["kept_pct"] - lg["kept_pct"] >= 0.25:
-                L(8, f"Long kickouts kept {frac(lg['kept'], lg['n'])} v short {frac(s['kept'], s['n'])}: go short when it's on, or work the long-ball setup.")
     if m.is_tracked("kickouts_theirs"):
         ko = ms.kickout_summary(k, "theirs")
         if ko["total"] >= 5:
@@ -141,7 +148,7 @@ def takeaways(m: ms.Match, hl: dict, avg: dict | None, sh: pd.DataFrame, k: pd.D
     lost_own = ch[ch["label"] == "Our kickout, they won it"]
     if len(lost_own) and lost_own.iloc[0]["their_points"] >= 3:
         r = lost_own.iloc[0]
-        L(8, f"From the {r['kickouts']} own kickouts we lost, {esc(them)} scored <b>{r['their_points']} pts</b> before the next kickout.")
+        L(8, f"Between the {r['kickouts']} {TEAM} kickouts we lost and the next kickout, {esc(them)} scored <b>{r['their_points']} pts</b>.")
 
     # flow
     runs = ms.scoring_runs(m)
@@ -160,14 +167,13 @@ def takeaways(m: ms.Match, hl: dict, avg: dict | None, sh: pd.DataFrame, k: pd.D
     if len(seg) >= 4:
         worst = seg.sort_values("diff").iloc[0]
         if worst["diff"] <= -3:
-            L(6, f"Toughest 10 minutes: <b>{esc(worst['label'])}</b> ({worst['points']} v {worst['their_points']} pts).")
+            L(6, f"Biggest gap in one spell: <b>{esc(worst['label'])}</b> ({worst['points']} v {worst['their_points']} pts).")
         h2 = seg[seg["label"].str.startswith("2nd")]
         if len(h2) >= 2:
             last = h2.tail(2)
             d = int(last["points"].sum() - last["their_points"].sum())
             if abs(d) >= 3:
-                L(6, f"Last 15 minutes or so: {'+' if d > 0 else ''}{d} pts ({int(last['points'].sum())} v {int(last['their_points'].sum())}). "
-                     f"{'Finished strongly.' if d > 0 else 'We faded: fitness or bench?'}")
+                L(6, f"{esc(last.iloc[0]['label'])} to the end: {'+' if d > 0 else ''}{d} pts ({int(last['points'].sum())} v {int(last['their_points'].sum())}).")
 
     # players
     pt = ms.player_table(m, sh)
@@ -175,14 +181,14 @@ def takeaways(m: ms.Match, hl: dict, avg: dict | None, sh: pd.DataFrame, k: pd.D
         top = pt.sort_values("points", ascending=False).iloc[0]
         if top["points"] > 0:
             L(5, f"Top scorer: <b>{esc(short_name(top['name']))}</b> {top['score']} ({top['points_play']} from play, {top['points_free']} from frees).")
-        to = pt[pt["attack_turnovers"] >= 3].sort_values("attack_turnovers", ascending=False)
+        to = pt[pt["attack_turnovers"].fillna(0) >= 3].sort_values("attack_turnovers", ascending=False)
         for r in to.head(2).itertuples():
             L(6, f"{esc(short_name(r.name))} ended <b>{r.attack_turnovers} attacks</b> with a turnover.")
         if "pts_above_xp" in pt and pt["xp"].notna().any():
             best = pt.dropna(subset=["xp"]).sort_values("pts_above_xp")
             w = best.iloc[0]
             if w["pts_above_xp"] <= -2.5 and w["shots"] >= 4:
-                L(5, f"{esc(short_name(w['name']))}: {w['points']} pts from shots worth {w['xp']:.1f} on the season average: a finishing day to forget, or a pattern?")
+                L(5, f"{esc(short_name(w['name']))}: {w['points']} pts from {w['shots']} shots, expected {w['xp']:.1f}.")
 
     # numbers on the pitch
     nt = ms.numbers_table(m)
@@ -203,7 +209,7 @@ def takeaways(m: ms.Match, hl: dict, avg: dict | None, sh: pd.DataFrame, k: pd.D
 
 CSS = """
 :root{--ink:#141416;--muted:#66666b;--line:#e4e4e0;--fill:#f3f3f1;--green:#2e7d32;--red:#c62828}
-*{box-sizing:border-box;border-radius:0}
+*{box-sizing:border-box;border-radius:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 body{margin:0;background:#fff;color:var(--ink);font:13px/1.45 -apple-system,"Segoe UI",Helvetica,Arial,sans-serif}
 main{max-width:820px;margin:0 auto;padding:28px 28px 60px}
 header{border-bottom:3px solid var(--ink);padding-bottom:14px;margin-bottom:18px}
@@ -338,9 +344,8 @@ def build_html(m: ms.Match, season: pd.DataFrame | None = None, rates: pd.DataFr
     sh = ms.expected_points(ms.shots(m), rates)
     k = ms.kickouts(m)
     hl = headline(m)
-    others = season[season["match_id"] != hl["match_id"]] if season is not None and len(season) > 1 else None
-    avg = others.mean(numeric_only=True).to_dict() if others is not None else None
-    a = lambda key: (avg or {}).get(key)  # noqa: E731
+    avg = season_averages(season, hl["match_id"])
+    a = lambda key: avg.get(key)  # noqa: E731
 
     parts = []
     # --- header ---
@@ -361,19 +366,19 @@ def build_html(m: ms.Match, season: pd.DataFrame | None = None, rates: pd.DataFr
         kpi("Points per attack", num(hl["pts_per_attack"], 2), vs_avg(hl["pts_per_attack"], a("pts_per_attack"), lambda v: num(v, 2))),
         kpi("Shot accuracy", pct(hl["shot_accuracy"]), f"play {pct(hl['play_accuracy'])} · frees {pct(hl['free_accuracy'])}"),
         kpi(f"{TEAM} kickouts kept", pct(ours_ko["kept_pct"]) if m.is_tracked("kickouts_ours") else "not tracked",
-            f"{frac(ours_ko['kept'], ours_ko['total'])}{' · ' + vs_avg(0, a('ko_kept')) if a('ko_kept') is not None else ''}"),
+            f"{frac(ours_ko['kept'], ours_ko['total'])}{' · ' + vs_avg(0, a('ko_kept')) if a('ko_kept') is not None else ''}" if m.is_tracked("kickouts_ours") else ""),
         kpi(f"{them} kickouts won", pct(theirs_ko["we_won_pct"]) if m.is_tracked("kickouts_theirs") else "not tracked",
-            f"{frac(theirs_ko['we_won'], theirs_ko['total'])}{' · ' + vs_avg(0, a('their_ko_won')) if a('their_ko_won') is not None else ''}"),
+            f"{frac(theirs_ko['we_won'], theirs_ko['total'])}{' · ' + vs_avg(0, a('their_ko_won')) if a('their_ko_won') is not None else ''}" if m.is_tracked("kickouts_theirs") else ""),
         kpi("Attacks lost (turnover)", hl["n_turnover"], f"{pct(ms.ratio(hl['n_turnover'], hl['attacks']))} of attacks"),
         kpi("Turnover balance", f"{to['balance']:+d}" if to["tracked"] else "not tracked",
-            f"won {to['won']} · lost {to['lost_total']}" if to["tracked"] else "switch on before the match"),
+            f"won {to['won']} · lost {to['lost_total']}" if to["tracked"] else ""),
     ]
     parts.append(f'<div class="kpis">{"".join(tiles)}</div>')
 
     # --- takeaways ---
     tk = takeaways(m, hl, avg, sh, k, them)
     parts.append("<section><h2>Takeaways</h2><ul class='take'>" + "".join(f"<li>{t}</li>" for t in tk) + "</ul>"
-                 "<p class='note'>Picked automatically from the numbers below. Check them against the video before taking them to the team.</p></section>")
+                 "<p class='note'>Counts picked from the tables below. They say what happened, not why.</p></section>")
 
     # --- flow ---
     runs = ms.scoring_runs(m)
@@ -453,15 +458,16 @@ def build_html(m: ms.Match, season: pd.DataFrame | None = None, rates: pd.DataFr
             kr.append(ko_rows(theirs_ko, "theirs"))
         ch = ms.kickout_chain_summary(ms.kickout_chains(m))
         ch_rows = [[esc(r.label.replace("Our", TEAM).replace("Their", them)), r.kickouts, r.our_points, r.their_points, f"{r.net_per_ko:+.2f}"] for r in ch.itertuples()]
+        after = f"""<h3>What came of each kickout</h3>
+{table(["", "Kickouts", f"{TEAM} pts after", f"{esc(them)} pts after", "Net per kickout"], ch_rows)}
+<p class="note">Points scored between that kickout and the next one (a kickout follows every score and wide). An estimate: a turnover in between also counts.</p>""" if ch_rows else ""
         ko_html = f"""<section class="pb"><h2>Kickouts</h2>
 <div class="three">{maps}<div>
 <div class="key"><span><i class="dot g"></i>we won the ball</span><span><i class="dot r"></i>we lost it</span><span>× out of play</span></div>
 <p class="note">Drawn as the kicker sees it: their own goal at the bottom. Zone numbers = won by {TEAM} / kicked. Lines: 20 m, 45 m, halfway; thirds across.</p></div></div>
 {table(["", "Kicked", "Won by " + TEAM, "Clean", "Breaks won by " + TEAM, "Out", "Short", "Mid", "Long"], kr)}
 <p class="note">Short / Mid / Long = won by {TEAM} / kicked, for each length (short = up to 45 m, mid = to halfway, long = past halfway, from the kicker's goal).</p>
-<h3>What came of each kickout</h3>
-{table(["", "Kickouts", f"{TEAM} pts after", f"{esc(them)} pts after", "Net per kickout"], ch_rows)}
-<p class="note">Points scored between that kickout and the next one (a kickout follows every score and wide). An estimate: a turnover in between also counts.</p>
+{after}
 </section>"""
     parts.append(ko_html)
     parts.append(turnover_section(m))
@@ -478,7 +484,7 @@ def build_html(m: ms.Match, season: pd.DataFrame | None = None, rates: pd.DataFr
             to_cells = [r.to_won, r.to_lost] if to["tracked"] else []
             prow.append([esc(r.number if r.number is not None else ""), esc(short_name(r.name)), r.minutes,
                          esc(r.score), bar, frac(r.scores_play, r.shots_play), frac(r.scores_free, r.shots_free), r.wides + r.short + r.blocked,
-                         xp_cell, r.attack_turnovers, *to_cells, esc(r.cards)])
+                         xp_cell, "–" if pd.isna(r.attack_turnovers) else r.attack_turnovers, *to_cells, esc(r.cards)])
             pcls.append("" if r.started else "sub")
         ph = ["#", "Player", "Min", "Score", "Pts (play ■ free □)", "Play", "Frees", "Missed", "v xP", "Att. T/O"] + (["T/O won", "T/O lost"] if to["tracked"] else []) + ["Cards"]
         tbl = table(ph, prow, pcls).replace("<table>", '<table class="players">', 1).replace("<th>Player</th>", '<th class="l">Player</th>').replace("<th>Pts (play ■ free □)</th>", '<th class="l">Pts (play ■ free □)</th>')
@@ -498,11 +504,14 @@ v xP = points minus expected points from the same zones (season rates; blank unt
 <div><h3>Cards</h3>{'<br>'.join(clines) or '<span class=note>None logged.</span>'}</div></div></section>""")
 
     # --- season context ---
-    if season is not None and len(season) >= 3:
-        mets = [(c, lbl) for c, lbl in SEASON_METRICS if season[c].notna().sum() >= 2]
+    mets = [(c, lbl) for c, lbl in SEASON_METRICS if c in avg]
+    if mets:
+        shown = season.copy()  # this match's own dot = the numbers at the top of the page
+        for c, _ in mets:
+            shown.loc[shown["match_id"] == hl["match_id"], c] = hl[c]
         parts.append(f"""<section><h2>Against the other matches</h2>
-<div class="chart">{charts.season_strip(season, hl['match_id'], mets)}</div>
-<p class="note">Each dot is a match in date order; black = this match; dotted line = average of the others ({len(season) - 1} matches). Data marked "not confident" is left out of the other matches.</p></section>""")
+<div class="chart">{charts.season_strip(shown, hl['match_id'], mets)}</div>
+<p class="note">Each dot is a match in date order; black = this match; dotted line = average of the others ({len(season) - 1} matches; no dot = not tracked). Data marked "not confident" is left out of the other matches.</p></section>""")
 
     # --- data checks + footer ---
     checks = ms.data_checks(m)
@@ -511,7 +520,7 @@ v xP = points minus expected points from the same zones (season rates; blank unt
 match {esc(h.get('match_id'))} · camera {esc(h.get('camera_position') or '–')} · report made {nice_date(Date.today().isoformat())}.
 Attacks start when we carry the ball past our {esc(h.get('attack_start_line_m') or 45)} m line.</footer>""")
 
-    title = f"{TEAM} v {them} · {h.get('date', '')}"
+    title = f"{TEAM} v {them} · {h.get('date') or 'no date'}"
     return f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{esc(title)}</title><style>{CSS}</style></head><body><main>{''.join(parts)}</main></body></html>"""
 
@@ -536,6 +545,7 @@ def html_to_pdf(html_path: Path) -> Path | None:
         print("No Edge/Chrome found for --pdf: open the .html and use Print > Save as PDF.")
         return None
     pdf = html_path.with_suffix(".pdf")
+    pdf.unlink(missing_ok=True)  # or an old one still open would look like the new one
     subprocess.run([browser, "--headless", "--disable-gpu", "--no-sandbox", "--no-pdf-header-footer",
                     f"--print-to-pdf={pdf}", html_path.resolve().as_uri()], check=False, capture_output=True, timeout=120)
     return pdf if pdf.exists() else None
@@ -551,7 +561,22 @@ def pick(all_matches: list[ms.Match], key: str | None) -> list[ms.Match]:
     return hits
 
 
+def file_names(all_matches: list[ms.Match]) -> dict[str, str]:
+    """match_id -> file name without its ending. Two matches that would get the same name both get their id added."""
+    names = {x.header["match_id"]: f"{stats.slug(x.header.get('date')) or 'no-date'}_{stats.slug(x.header.get('opposition')) or 'match'}" for x in all_matches}
+    twice = {n for n, c in Counter(names.values()).items() if c > 1}
+    return {i: f"{n}_{stats.slug(i)}" if n in twice else n for i, n in names.items()}
+
+
 def main(argv=None) -> int:
+    try:
+        return run(argv)
+    except PermissionError as err:
+        print(stats.cant_write(err))
+        return 1
+
+
+def run(argv) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("path", help="a *_match.zip, or a folder of them")
     ap.add_argument("--match", help="which match (part of its date, opposition or id); default the newest")
@@ -561,16 +586,15 @@ def main(argv=None) -> int:
     args = ap.parse_args(argv)
 
     path = Path(args.path)
-    all_matches, problems = ms.matches_from_folder(path)
+    m_all, ev_all, problems = stats.load_folder(path)
     for p in problems:
         print("WARNING:", p)
-    if not all_matches:
+    if m_all.empty:
         print("No matches found."); return 1
-    # season context: other matches with "not confident" data left out
-    reliable, _ = ms.matches_from_folder(path, include_unreliable=False) if path.is_dir() else (all_matches, [])
-    season = season_table(reliable)
-    m_all, ev_all, _ = stats.load_folder(path, include_unreliable=False)
-    season_shots = stats.shots_table(ev_all, m_all) if len(ev_all) else pd.DataFrame()
+    all_matches = ms.build_matches(m_all, ev_all)
+    # season context: the other matches, with "not confident" data left out
+    season = season_table(all_matches)
+    season_shots = stats.shots_table(stats.drop_unreliable(ev_all), m_all)
     rates = stats.zone_rates(season_shots) if len(season_shots) >= MIN_SHOTS_FOR_XP else None
 
     targets = all_matches if args.all else pick(all_matches, args.match)
@@ -578,13 +602,14 @@ def main(argv=None) -> int:
         print(f"No match matches '{args.match}'."); return 1
     out = Path(args.out) if args.out else (path if path.is_dir() else path.parent) / "match-reports"
     out.mkdir(parents=True, exist_ok=True)
+    names = file_names(all_matches)
     for m in targets:
-        slug = f"{m.header.get('date', '')}_{str(m.header.get('opposition') or 'match').replace(' ', '-').lower()}"
-        page = out / f"{slug}.html"
+        name = names[m.header["match_id"]]
+        page = out / f"{name}.html"
         page.write_text(build_html(m, season, rates), encoding="utf-8")
-        ms.player_table(m, ms.expected_points(ms.shots(m), rates)).to_csv(out / f"{slug}_players.csv", index=False)
+        stats.write_csv(ms.player_table(m, ms.expected_points(ms.shots(m), rates)), out / f"{name}_players.csv")
         sc = ms.score_summary(m)
-        print(f"{TEAM} {sc['us']['text']} v {m.header.get('opposition')} {sc['them']['text']}  ->  {page}")
+        print(f"{TEAM} {sc['us']['text']} v {m.header.get('opposition') or 'Opposition'} {sc['them']['text']}  ->  {page}")
         if args.pdf and (pdf := html_to_pdf(page)):
             print(f"   PDF: {pdf}")
     return 0

@@ -69,6 +69,9 @@ def score_worm(m: ms.Match, us_name: str = "MSP", them_name: str = "Opp") -> str
         strip.scatter(w["t"] / 60, [yy] * len(w), marker="o", s=16, color=GREEN, lw=0)
         strip.scatter(lost["t"] / 60, [yy] * len(lost), marker="o", s=16, facecolor="white", edgecolor=RED, lw=1)
     strip.set_ylim(0, 1); strip.set_yticks([0.68, 0.25], [f"{us_name} KO", f"{them_name} KO"], fontsize=7)
+    for module, yy in [("kickouts_ours", 0.68), ("kickouts_theirs", 0.25)]:
+        if not m.is_tracked(module):
+            strip.text(end / 4, yy, "not tracked", fontsize=7, color=MUTED, ha="center", va="center")
     strip.tick_params(axis="y", length=0)
     strip.spines["left"].set_visible(False)
     strip.set_xlim(0, end)
