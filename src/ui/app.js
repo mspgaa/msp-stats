@@ -26,6 +26,7 @@ import { timelineSvg } from './timeline-view.js';
 import { timelineMarks, timelineHalves } from '../stats/timeline.js';
 import { PLACEHOLDER_SQUAD } from '../placeholder-squad.js';
 import { zipFiles } from '../zip.js';
+import { getLayout, LAYOUTS, layoutChoice, nextTab, setLayout } from './layouts.js';
 import { openPdf, clearPdf } from './pdf-view.js';
 import { makeReportPdf, reportFileName } from '../report/pdf.js';
 import { shortTeam } from '../squad.js';
@@ -799,6 +800,7 @@ async function showHome() {
   $('#notBacked').textContent = backupText(done);
   $('#notBacked').hidden = !backupText(done);
   // The match in progress comes first: no season table while there is one.
+  showLayoutName();
   $('#homeTrend').innerHTML = live ? '' : homeTrendHtml(lastAndEarlier(season.map((x) => ({ meta: x.m, log: x.log }))));
   $('#homeMatches').innerHTML = isDown() && !rows.length ? '<h3>Previous matches</h3><p class="empty muted">Saved matches can\'t be read right now.</p>' : homeMatchesHtml(rows, niceDate);
   if ($('#home').hidden) replay($('#homeMatches'), 'rise'); // rows ease in when the page opens
@@ -1099,9 +1101,21 @@ async function addPlayerToList(id) {
 }
 
 // Menu-level clicks (work with no match open).
+const showLayoutName = () => { $('#navLayout').textContent = LAYOUTS[getLayout()].label; };
+
 function handleHomeClick(b) {
   const d = b.dataset;
   if (handlePastClick(b, d)) return true;
+  if (S.sheet?.kind === 'layout' && d.close !== undefined) { closeSheet(); return true; }
+  if (d.openLayout !== undefined) { openSheet({ kind: 'layout' }); return true; }
+  // Another version of the match screen, from Home or from the help sheet in a match.
+  if (d.layout) {
+    setLayout(d.layout);
+    showLayoutName();
+    renderSheet();
+    if (S.meta && !S.fixing) { S.mode = 'attack'; S.pending = blankPending(); S.autoTab = null; render(); }
+    return true;
+  }
   if (b.id === 'goNew') startNewFromHome();
   else if (b.id === 'goHome') showHome();
   else if (b.id === 'goMatches') { scrollTo(0, 0); showMatches(); }
@@ -1151,6 +1165,10 @@ function logEvent(fields, at = null) {
   S.lastActivity = t;
   S.undone = null;
   S.needSpot = noSpot(ev) ? { id: ev.id, at: t } : null;
+  // "Next up": open the tab the next event needs. Undo goes back to this one.
+  const tab = getLayout() === 'next' ? nextTab(ev, S.meta.tracked) : null;
+  S.autoTab = tab && tab !== S.mode ? { id: ev.id, from: S.mode } : null;
+  if (S.autoTab) S.mode = tab;
   saveLogged(ev);
   S.recent = [...S.recent, { id: ev.id, at: t }].slice(-CONFIG.RECENT_MAX);
   setTimeout(renderRecent, CONFIG.UNDO_WINDOW_MS + 50);
@@ -1226,7 +1244,7 @@ function followHalf() {
 function resetLive() {
   Object.assign(S, {
     mode: 'attack', pending: blankPending(), filters: { half: 'all', source: 'all', player: 'all' }, statsMap: 'shots-us',
-    showSubs: false, moving: null, needSpot: null, recent: [], sheet: null, subMode: null, undone: null, howFor: null, binKey: '',
+    showSubs: false, moving: null, needSpot: null, recent: [], sheet: null, subMode: null, undone: null, howFor: null, binKey: '', autoTab: null,
   });
   lastLogTap = { key: '', at: 0 };
   koRepeatArmed = { team: '', at: 0 };
@@ -1505,7 +1523,7 @@ function oppNumberChips(selected, attr, team = 'theirs') {
 
 function kickoutPanel() {
   return `
-    ${hintLine('Tap where the kickout landed')}
+    ${hintLine(getLayout() === 'next' ? `<b>${S.mode === 'ours' ? US : esc(themShort())} kickout:</b> tap where it landed` : 'Tap where the kickout landed')}
     ${kickoutButtons()}
     <p class="muted small">Out of play = lost for the kicker. Free won off the kickout = break, won by that team.</p>`;
 }
@@ -2175,6 +2193,8 @@ function renderSheetBody() {
       <div class="row end">${canGoBack() ? `<button class="push-left" data-half-back>Back to ${esc(Clock.halfLabel(c.half - 1))}</button>` : ''}<button class="primary" data-close>Done</button></div>`;
   } else if (sh.kind === 'help') {
     d.innerHTML = helpHtml();
+  } else if (sh.kind === 'layout') {
+    d.innerHTML = layoutChoice();
   } else if (sh.kind === 'export') {
     const pick = (kind, title, sub) => `<button class="${S.exportFile?.kind === kind ? 'on' : ''}" data-pick-file="${kind}"><b>${title}</b><small>${sub}</small></button>`;
     // Back button at the top too (JJ, 2026-12-13: needed a way out of Export).
@@ -2197,7 +2217,7 @@ function renderSheetBody() {
 function helpHtml() {
   const t = esc(themShort());
   const sw = (cls, label) => `<span class="hb ${cls}">${label}</span>`;
-  return `<div class="sheet-head"><button class="back" data-close>‹ Back</button><h2>What each button means</h2></div>
+  return `<div class="sheet-head"><button class="back" data-close>‹ Back</button><h2>What each button means</h2><button class="push-right" data-open-layout>Match screen: ${LAYOUTS[getLayout()].label}</button></div>
     <div class="help-cols"><div>
     <h3>Attack</h3>
     <p>Starts when ${US} carry or kick the ball past <b>our own ${CONFIG.ATTACK_START_LINE_M}</b> in possession. Recycling back out is the same attack. Ends on a <b>shot</b> or a <b>turnover</b>. A foul won does <b>not</b> end it.</p>
@@ -2426,6 +2446,7 @@ function fixShotSpot(p, team) {
 // Undo: gone from the numbers, with Redo offered for a few seconds.
 function undoEvent(id) {
   S.undone = { id, at: now() };
+  if (S.autoTab?.id === id) { S.mode = S.autoTab.from; S.autoTab = null; }
   removeEvent(id);
   setTimeout(renderStrip, CONFIG.REDO_WINDOW_MS + 50);
 }
@@ -2461,6 +2482,7 @@ document.addEventListener('click', (e) => {
 
   if (d.moveCancel !== undefined) return; // endSpotJobs has done it
   if (d.mode) {
+    S.autoTab = null;
     if (d.mode === S.mode) return; // already here: keep the player and spot picked
     // Tiny slide of the buttons panel so the switch isn't a hard cut (taps still work during it).
     const order = tabs().map(([k]) => k);
@@ -2526,11 +2548,12 @@ document.addEventListener('click', (e) => {
     if (p.player == null) openSheet({ kind: 'scorer', id: ev.id }); else askHow(ev.id);
   } else if (d.ko) {
     const [we, contest] = d.ko.split('-');
-    const prev = repeatKickout(S.log, S.mode);
-    const confirmed = koRepeatArmed.team === S.mode && now() - koRepeatArmed.at < KO_REPEAT_CONFIRM_MS;
+    const team = d.koTeam ?? S.mode; // whose kickout: said by the button, else by the tab
+    const prev = repeatKickout(S.log, team);
+    const confirmed = koRepeatArmed.team === team && now() - koRepeatArmed.at < KO_REPEAT_CONFIRM_MS;
     if (prev && !confirmed) {
-      koRepeatArmed = { team: S.mode, at: now() };
-      const who = S.mode === 'ours' ? US : them();
+      koRepeatArmed = { team, at: now() };
+      const who = team === 'ours' ? US : them();
       banner(`Two ${who} kickouts in a row? Not logged. Tap again if right.`, KO_REPEAT_CONFIRM_MS);
       return;
     }
@@ -2538,7 +2561,7 @@ document.addEventListener('click', (e) => {
     if (prev) banner('');
     const { x, y } = S.pending;
     S.pending = blankPending();
-    logEvent({ type: 'kickout', team: S.mode, outcome: kickoutOutcome(S.mode, we === '1', contest), x, y });
+    logEvent({ type: 'kickout', team, outcome: kickoutOutcome(team, we === '1', contest), x, y });
   } else if (b.id === 'oppScoreBtn') {
     // Tracking their shots: their score comes from the shot tab instead.
     if (S.meta.tracked?.opp_shots) { if (S.mode !== 'oppshot') { S.mode = 'oppshot'; S.pending = blankPending(); render(); } } else openSheet({ kind: 'opp' });
