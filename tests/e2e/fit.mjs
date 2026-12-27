@@ -80,6 +80,13 @@ await click('[data-attack="point"]'); await report('board-question');
 await page.clock.fastForward(1000); await click('.b-ask [data-scorer-skip]'); await page.clock.fastForward(1000);
 await click('[data-attack="turnover"]'); await page.clock.fastForward(1000); await click('.b-ask [data-scorer="14"]'); await report('board-how');
 await click('[data-sub-start]'); await report('board-sub-on'); await click('[data-sub-on]'); await report('board-sub-off');
+await page.clock.fastForward(1000); await click('[data-sub-cancel]');
+// "At the finger": the panel, the block and the player question.
+await click('#openHelp'); await click('#sheet [data-open-layout]'); await click('#sheet [data-layout="finger"]'); await click('#sheet [data-close]');
+await page.clock.fastForward(MIN); await report('finger');
+await page.mouse.click(box.x + box.width * 0.8, box.y + box.height * 0.3); await report('finger-block');
+await click('[data-finger-kind="attack"]'); await click('#fingerBlock [data-attack="point"]'); await page.clock.fastForward(MIN); await report('finger-player');
+await click('#sheet [data-scorer="14"]'); await page.clock.fastForward(MIN); await click('[data-sub-start]'); await report('finger-sub'); await click('[data-sub-cancel]');
 console.log(errors);
 console.log(failed ? 'FAILED' : 'ALL OK');
 await b.close();

@@ -1,0 +1,61 @@
+/* "At the finger" match screen (layout-finger.js). Square and plain: a white
+   box with a black rule. The player question is the normal #sheet dialog, put
+   in the block's place, so it is styled by its own class. */
+#live[data-layout="finger"] .tabs { display: none; }
+#live[data-layout="finger"] .filters { font-size: 13px; color: var(--muted); align-items: center; min-height: 40px; }
+
+/* The block. Its size and place are set by placeBlock(). */
+#live[data-layout="finger"] .finger-block { position: absolute; z-index: 5; display: grid; grid-template-rows: 48px 6px minmax(0, 1fr) auto 44px; gap: 6px;
+  background: #fff; border: 2px solid var(--rule); padding: 6px; }
+.finger-block button { min-height: 0; padding: 0 4px; }
+.fg-kinds { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; }
+.fg-kinds button { font-size: 14px; line-height: 1.1; font-weight: 700; background: #fff; border: 1px solid var(--rule); border-left-width: 0; overflow: hidden; }
+.fg-kinds button:first-child { border-left-width: 1px; }
+.fg-kinds button.on { background: var(--rule); color: #fff; font-weight: 800; font-size: 16px; line-height: 1.05; }
+.fg-team { border: 1px solid var(--rule); }
+.fg-team.us { background: var(--us1); }
+.fg-team.them { background: var(--them1); }
+.fg-outs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: minmax(0, 1fr); gap: 6px; }
+.finger-block .out, .finger-block .out[data-attack] { font-size: 16px; white-space: normal; line-height: 1.1; }
+.fg-outs.ko { grid-row: 3 / span 2; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.fg-outs.ko [data-ko="0-out"] { grid-column: span 2; }
+.finger-block .fg-free { margin: 0; padding: 0 10px; min-height: 52px; border: 1px solid var(--rule); font-weight: 700; }
+.fg-foot { grid-row: 5; display: grid; grid-template-columns: minmax(0, 1fr) 120px; align-items: center; font-size: 14px; font-weight: 600; }
+.fg-foot button { height: 100%; }
+
+/* The player question in the block's place. No animation: it is a live button. */
+#sheet.finger-who { position: fixed; margin: 0; max-height: none; max-width: none; padding: 6px 8px; border: 2px solid var(--rule); box-shadow: none; overflow: hidden; animation: none !important; }
+#sheet.finger-who[open] { display: grid; grid-template-rows: 26px minmax(0, 1fr) 52px; gap: 6px; }
+#sheet.finger-who::backdrop { background: rgba(20, 20, 22, .12); animation: none !important; }
+#sheet.finger-who h2 { font-size: 17px; line-height: 26px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#sheet.finger-who .formation { margin: 0; gap: 4px; grid-template-rows: repeat(6, minmax(0, 1fr)); }
+#sheet.finger-who .frow { gap: 4px; }
+#sheet.finger-who .frow > * { flex-basis: calc((100% - 8px) / 3); }
+#sheet.finger-who .chip { min-height: 44px; }
+#sheet.finger-who .fg-bench { margin: 0; gap: 4px; grid-auto-rows: 47px; overflow-y: auto; align-content: start; }
+.fg-acts { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; }
+#sheet.finger-who .fg-acts button { min-height: 0; padding: 0 4px; line-height: 1.1; font-size: 15px; }
+
+/* Side panel */
+#live[data-layout="finger"] #panelBody { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 6px; }
+.fg-side { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.fg-side.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+#live[data-layout="finger"] .fg-side:not(.three):not(.more) { grid-template-columns: 1fr; }
+#live[data-layout="finger"] .fg-side .out { min-height: 64px !important; white-space: normal; line-height: 1.1; padding: 0 4px; }
+.fg-side .out small { display: block; font-size: 12.5px; font-weight: 500; }
+.fg-side .out.plain { background: #fff; border: 1px solid var(--rule); }
+#live[data-layout="finger"] #panelBody h3 { margin: 6px 0 0; font-size: 14px; border-bottom: 2px solid var(--rule); padding-bottom: 3px; }
+#panelBody h3 small { font-weight: 500; color: var(--muted); }
+.fg-list { flex: 1; min-height: 0; display: grid; grid-template-rows: repeat(6, minmax(44px, 56px)); }
+.fg-list > p { margin: 8px 0; }
+.fg-ev { display: grid; grid-template-columns: 34px minmax(0, 1fr); align-items: center; gap: 6px; min-height: 0; padding: 0 0 0 6px; text-align: left; line-height: 1.15;
+  background: #fff; border: 0; border-bottom: 1px solid var(--line); border-left: 5px solid var(--neutral); font-weight: 500; }
+.fg-ev.score { border-left-color: var(--score); }
+.fg-ev.miss { border-left-color: var(--miss); }
+.fg-ev span:first-child { font-variant-numeric: tabular-nums; font-weight: 700; }
+.fg-ev b { font-size: 15px; }
+.fg-ev small { font-size: 13.5px; color: var(--muted); }
+.fg-ev .amb { color: #6b4500; white-space: nowrap; }
+@media (min-width: 901px) { #live[data-layout="finger"] .live-main { grid-template-columns: minmax(0, 1fr) 340px; } }
+/* Narrow player buttons: a hair tighter, never cut off with dots. */
+#live[data-layout="finger"] .panel .chip.named .nm, #sheet.finger-who .chip.named .nm { padding: 0 2px; letter-spacing: -.015em; text-overflow: clip; }

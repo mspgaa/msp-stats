@@ -28,6 +28,7 @@ import { PLACEHOLDER_SQUAD } from '../placeholder-squad.js';
 import { zipFiles } from '../zip.js';
 import { getLayout, LAYOUTS, layoutChoice, nextTab, setLayout } from './layouts.js';
 import { boardAsk, boardHtml, boardSub, boardTools } from './layout-board.js';
+import { BLOCK, WHO, blockHtml, guessKind, panelHtml, placeBlock, whoHtml } from './layout-finger.js';
 import { openPdf, clearPdf } from './pdf-view.js';
 import { makeReportPdf, reportFileName } from '../report/pdf.js';
 import { shortTeam } from '../squad.js';
@@ -53,6 +54,8 @@ const S = {
   statsMap: 'shots-us', // stats screen map: shots-us / shots-them / ko-us / ko-them
   showSubs: false,
   moving: null, // event being re-placed on the pitch: { id, back }
+  finger: null, // "At the finger": the open block of buttons: { kind, picked, x, y } or { kind, py } with no spot
+  fingerAt: null, // where the last thing was logged from, so the player question opens there
   needSpot: null, // just logged with no spot: { id, at }; the next pitch tap fills it
   asking: null, // One board: the event the panel is asking a player for: { id, subs }
   recent: [], // [{ id, at }]
@@ -1115,7 +1118,7 @@ function handleHomeClick(b) {
     setLayout(d.layout);
     showLayoutName();
     renderSheet();
-    if (S.meta && !S.fixing) { S.mode = 'attack'; S.pending = blankPending(); S.autoTab = null; S.asking = null; render(); }
+    if (S.meta && !S.fixing) { S.mode = 'attack'; S.pending = blankPending(); S.autoTab = null; S.asking = null; S.finger = null; S.subMode = null; render(); }
     return true;
   }
   if (b.id === 'goNew') startNewFromHome();
@@ -1171,6 +1174,7 @@ function logEvent(fields, at = null) {
   const tab = getLayout() === 'next' ? nextTab(ev, S.meta.tracked) : null;
   S.autoTab = tab && tab !== S.mode ? { id: ev.id, from: S.mode } : null;
   if (S.autoTab) S.mode = tab;
+  if (['attack', 'opp_shot', 'kickout', 'turnover'].includes(ev.type)) closeFinger(); // a card or sub leaves it open
   saveLogged(ev);
   S.recent = [...S.recent, { id: ev.id, at: t }].slice(-CONFIG.RECENT_MAX);
   setTimeout(renderRecent, CONFIG.UNDO_WINDOW_MS + 50);
@@ -1239,6 +1243,7 @@ let pitch;
 // The shot map follows the half being played: 2nd half shows 2nd-half shots
 // (JJ, 2026-12-09). The 1st half and extra time show both halves.
 function followHalf() {
+  closeFinger();
   S.filters.half = S.meta?.clock?.half === 2 ? 2 : 'all';
 }
 
@@ -1246,7 +1251,7 @@ function followHalf() {
 function resetLive() {
   Object.assign(S, {
     mode: 'attack', pending: blankPending(), filters: { half: 'all', source: 'all', player: 'all' }, statsMap: 'shots-us',
-    showSubs: false, moving: null, needSpot: null, recent: [], sheet: null, subMode: null, undone: null, howFor: null, binKey: '', autoTab: null, asking: null,
+    showSubs: false, moving: null, needSpot: null, recent: [], sheet: null, subMode: null, undone: null, howFor: null, binKey: '', autoTab: null, asking: null, finger: null, fingerAt: null,
   });
   lastLogTap = { key: '', at: 0 };
   koRepeatArmed = { team: '', at: 0 };
@@ -1281,8 +1286,79 @@ function onTap(p) {
   const left = S.asking?.id;
   S.asking = null;
   S.pending = { ...S.pending, x: p.x, y: p.y };
-  render();
+  if (onFinger()) openFinger({ x: p.x, y: p.y }); else render();
   if (left) askHow(left);
+}
+
+// ---------- "At the finger" (layout-finger.js) ----------
+const onFinger = () => getLayout() === 'finger';
+
+// at: the spot { x, y } in metres, or { py }, the height on screen of the side
+// panel button tapped. A new spot keeps the choice only if it was made by hand.
+function openFinger(at, kind = null) {
+  const picked = kind != null || (!!S.finger?.picked && at.x != null);
+  S.finger = { ...at, picked, kind: kind ?? (picked ? S.finger.kind : guessKind(S.log, S.meta.tracked, S.meta.clock.half, at.x == null ? null : at.y)) };
+  S.subMode = null; // the block and a half-made sub would both ask for a player
+  sheetMovedAt = now(); // a double tap on the pitch must not press a button that opens beside it
+  render();
+}
+
+// Shut the block; what was half-done in it goes too.
+function closeFinger() {
+  if (!S.finger) return;
+  S.finger = null;
+  S.pending = blankPending();
+  sheetMovedAt = now(); // a double tap on its last button must not land on the pitch behind
+}
+
+// Put something of this size beside a spot (or beside the side panel), within the pitch area.
+function besideSpot(at, size) {
+  const a = $('#pitch').getBoundingClientRect();
+  return placeBlock(at.x != null ? pitch.toScreen(at.x, at.y) : { x: null, y: at.py }, { x: a.left, y: a.top, w: a.width, h: a.height }, size);
+}
+
+function renderFinger() {
+  const box = $('#fingerBlock');
+  box.hidden = !onFinger() || !S.finger;
+  if (box.hidden) { renderFinger.html = ''; box.innerHTML = ''; return; }
+  const html = blockHtml({ ...S.finger, tracked: S.meta.tracked, us: US, them: esc(themShort()), fromFree: S.pending.fromFree, stopped: !Clock.isRunning(S.meta.clock), noSpot: S.finger.x == null });
+  if (html !== renderFinger.html) box.innerHTML = renderFinger.html = html; // only when changed: redrawing a button mid-tap loses the tap
+  box.classList.toggle('stopped', !Clock.isRunning(S.meta.clock));
+  if (!box.offsetParent) return; // on the stats screen: placed when we come back
+  const p = besideSpot(S.finger, BLOCK);
+  const o = box.offsetParent.getBoundingClientRect();
+  Object.assign(box.style, { left: `${p.x - o.left}px`, top: `${p.y - o.top}px`, width: `${p.w}px`, height: `${p.h}px` });
+}
+
+// The player question is the usual sheet, put where the block was.
+function placeWho() {
+  const d = $('#sheet');
+  const who = onFinger() && S.sheet?.kind === 'scorer' && !!S.sheet.at;
+  d.classList.toggle('finger-who', who);
+  const p = who ? besideSpot(S.sheet.at, WHO) : null;
+  Object.assign(d.style, p ? { left: `${p.x}px`, top: `${p.y}px`, width: `${p.w}px`, height: `${p.h}px` } : { left: '', top: '', width: '', height: '' });
+}
+
+// Everything on one pitch: this half's shots at both ends and the last kickout.
+function fingerPitch() {
+  const { half } = S.meta.clock;
+  const f = { half, source: 'all', player: 'all' };
+  const kind = S.finger?.kind;
+  return {
+    dir: S.meta.dir, mode: 'both', shots: [...shotList(S.log, f), ...oppShotList(S.log, f)],
+    kickouts: sortEvents(activeEvents(S.log)).filter((e) => e.type === 'kickout' && e.half === half).slice(-1),
+    koTeam: kind === 'ours' || kind === 'theirs' ? kind : null, koZones: {}, pending: S.pending.x == null ? null : S.pending,
+  };
+}
+
+function fingerPanel() {
+  if (S.subMode) return `${hintLine('')}${fieldChips(null)}`;
+  const rows = sortEvents(activeEvents(S.log)).slice(-6).reverse().map((ev) => {
+    const l = lastLabel(ev);
+    const miss = missingDetails(ev, S.meta.tracked).map((m, i) => `${i ? 'no' : 'No'} ${m === 'spot on pitch' ? 'spot' : m}`).join(', ') || arcDoubt(ev, MC());
+    return { id: ev.id, min: l.min, cls: l.cls, head: esc(l.head), sub: esc(l.sub), warn: miss && esc(miss) };
+  });
+  return panelHtml({ hint: S.finger && !S.moving ? '<p class="hint">Pick what it was, or tap another spot</p>' : hintLine('Tap the pitch where it happened'), tracked: S.meta.tracked, canSub: !!S.meta.lineup?.length, rows });
 }
 
 // Give a logged event its spot (same wrong-end check as when it's logged).
@@ -1609,13 +1685,14 @@ function render() {
   const [u1, u2] = m.colours?.us ?? CONFIG.TEAM_COLOURS;
   const [t1, t2] = m.colours?.them ?? CONFIG.OPP_COLOURS;
   Object.entries({ '--us1': u1, '--us2': u2, '--them1': t1, '--them2': t2 }).forEach(([k, v]) => live.style.setProperty(k, v));
+  live.dataset.layout = getLayout();
   $('#tabs').classList.toggle('four', tabs().length > 3);
   $('#tabs').innerHTML = tabs().map(([k, l]) => `<button data-mode="${k}" role="tab" aria-selected="${S.mode === k}" class="${S.mode === k ? 'on' : ''}">${tdot(k === 'theirs' || k === 'oppshot' ? 'them' : 'us')}${l}</button>`).join('');
-  $('#panelBody').innerHTML = board ? boardPanel() : S.mode === 'attack' ? attackPanel() : S.mode === 'oppshot' ? oppShotPanel() : kickoutPanel();
+  $('#panelBody').innerHTML = board ? boardPanel() : onFinger() ? fingerPanel() : S.mode === 'attack' ? attackPanel() : S.mode === 'oppshot' ? oppShotPanel() : kickoutPanel();
   // Clock stopped: grey, but a tap still says why nothing was logged.
   $('#panelBody').classList.toggle('stopped', !Clock.isRunning(m.clock));
   renderStatsView();
-  $('#filters').innerHTML = board ? boardTools(m.lineup?.length ? fieldState(m.lineup, S.log).bench.length : null) : S.mode === 'attack' || S.mode === 'oppshot' ? filtersHtml() : '';
+  $('#filters').innerHTML = board ? boardTools(m.lineup?.length ? fieldState(m.lineup, S.log).bench.length : null) : onFinger() ? "This half's shots and the last kickout" : S.mode === 'attack' || S.mode === 'oppshot' ? filtersHtml() : '';
   const arrow = m.dir === 'right' ? `${US} attack →` : `← ${US} attack`;
   $('#dirLabel').textContent = arrow;
 
@@ -1625,7 +1702,7 @@ function render() {
   const half = { half: m.clock.half };
   if (board) pitch.render({ dir: m.dir, mode: 'attack', shots: [...shotList(S.log, half), ...oppShotList(S.log, half)],
     kickouts: sortEvents(activeEvents(S.log)).filter((e) => e.type === 'kickout' && e.half === half.half).slice(-1), pending: S.pending.x == null ? null : S.pending });
-  else pitch.render({
+  else pitch.render(onFinger() ? fingerPitch() : {
     dir: m.dir,
     mode: shotMode ? 'attack' : 'kickout',
     // Their shots sit at our goal end, as they happened (not turned round).
@@ -1635,6 +1712,7 @@ function render() {
     koZones: ko?.zones ?? {},
     pending: S.pending.x == null ? null : S.pending,
   });
+  renderFinger();
   renderRecent();
   S.binKey = '';
   renderSinBin();
@@ -1653,7 +1731,7 @@ function fitPanel() {
   const p = document.querySelector('.panel');
   if (!p || isBoard() || $('#live').hidden || !p.clientHeight || matchMedia('(max-width: 900px)').matches) return;
   const m = S.meta;
-  const key = [innerWidth, innerHeight, p.clientHeight, S.mode, tabs().map(([, l]) => l), S.showSubs, S.subMode ? 'sub' : '', m.lineup?.length, m.tracked?.turnovers].join('|');
+  const key = [innerWidth, innerHeight, p.clientHeight, getLayout(), S.mode, tabs().map(([, l]) => l), S.showSubs, S.subMode ? 'sub' : '', m.lineup?.length, m.tracked?.turnovers].join('|');
   const set = (f) => p.style.setProperty('--fit', String(f));
   if (!fits.has(key)) {
     const over = () => p.scrollHeight > p.clientHeight + 1;
@@ -1665,7 +1743,7 @@ function fitPanel() {
   }
   set(fits.get(key));
 }
-addEventListener('resize', () => { if (S.meta) fitPanel(); });
+addEventListener('resize', () => { if (S.meta && !$('#live').hidden) { fitPanel(); renderFinger(); placeWho(); } });
 
 // Shrink any player name that doesn't fit its button (long surnames, narrow
 // bench buttons) instead of cutting it off with "...".
@@ -2034,6 +2112,7 @@ function renderRecent() {
 
 // ---------- dialogs ----------
 function openSheet(sheet) {
+  if (sheet.kind === 'scorer' && onFinger()) sheet = { ...sheet, at: S.fingerAt };
   if (sheet.kind !== S.sheet?.kind) S.exportFile = null;
   S.sheet = sheet;
   // Load the PDF maker as soon as a report button could be pressed, so the
@@ -2044,7 +2123,7 @@ function openSheet(sheet) {
   sheetMovedAt = now();
   const d = $('#sheet');
   if (d.classList.contains('leaving')) { d.classList.remove('leaving'); clearTimeout(closeSheet.t); }
-  if (!d.open) { d.showModal(); glide(d); }
+  if (!d.open) { d.showModal(); glide(d); if (sheet.at) fitNames(d); }
 }
 // Off the live screen the sheet slides away; on it, it shuts at once.
 function closeSheet() {
@@ -2120,6 +2199,7 @@ function skipScorer() { const id = scorerId(); closeScorer(); if (id) askHow(id)
 
 function renderSheet() {
   renderSheetBody();
+  placeWho();
   $('#sheet').setAttribute('aria-label', $('#sheet h2')?.textContent ?? '');
   fitNames($('#sheet'));
   glide($('#sheet'));
@@ -2230,7 +2310,13 @@ function renderSheetBody() {
         <button data-sq-export>Export list</button>
       </div>`}`;
   } else if (sh.kind === 'scorer') {
-    const { ask, noun, none, rows } = scorerAsk(byId(sh.id));
+    const { ask, noun, none, rows, chip } = scorerAsk(byId(sh.id));
+    if (sh.at) {
+      const lineup = S.meta?.lineup ?? [];
+      const subs = lineup.length ? askField(byId(sh.id)).bench.map((p) => chip(p.number, p)) : Array.from({ length: CONFIG.PLAYER_NUMBERS.max - 15 }, (_, i) => chip(i + 16));
+      d.innerHTML = whoHtml({ ask, rows, bench: subs.join(''), subs: sh.subs, none, noun });
+      return;
+    }
     d.innerHTML = `<h2>${ask}</h2>
       <p class="muted">Players on the pitch now. <b>Unsure</b> = someone did, but you don't know who: kept and listed at half time to fix.</p>
       <div class="formation scorer-pick">${rows}</div>
@@ -2550,12 +2636,16 @@ document.addEventListener('click', (e) => {
     const key = `${b.id}|${JSON.stringify(d)}`;
     if (key === lastLogTap.key && now() - lastLogTap.at < CONFIG.DOUBLE_TAP_MS) return;
     lastLogTap = { key, at: now() };
+    if (onFinger()) { const r = b.getBoundingClientRect(); S.fingerAt = b.closest('#fingerBlock') ? S.finger : { py: r.top + r.height / 2 }; }
   }
 
   // The player sheet opens under the finger: a double tap must not pick someone.
   if (S.sheet?.kind === 'scorer' && now() - lastLogTap.at < CONFIG.DOUBLE_TAP_MS) return;
 
   if (d.moveCancel !== undefined) return; // endSpotJobs has done it
+  if (d.fingerClose !== undefined) { closeFinger(); render(); return; }
+  if (d.fingerKind) { S.finger = { ...S.finger, kind: d.fingerKind, picked: true }; render(); return; }
+  if (d.fingerNospot !== undefined) { S.pending = blankPending(); const r = b.getBoundingClientRect(); openFinger({ py: r.top + r.height / 2 }); return; }
   if (d.mode) {
     S.autoTab = null;
     if (d.mode === S.mode) return; // already here: keep the player and spot picked
@@ -2640,6 +2730,7 @@ document.addEventListener('click', (e) => {
   } else if (b.id === 'oppScoreBtn') {
     // Tracking their shots: their score comes from the shot tab instead.
     if (isBoard() && S.meta.tracked?.opp_shots) banner(`${them()} score? Tap the spot, then their result on the right.`, 4000);
+    if (S.meta.tracked?.opp_shots && onFinger()) openFinger(S.finger ?? { py: 0 }, 'oppshot');
     else if (S.meta.tracked?.opp_shots) { if (S.mode !== 'oppshot') { S.mode = 'oppshot'; S.pending = blankPending(); render(); } } else openSheet({ kind: 'opp' });
   }
   else if (d.opp) {
@@ -2724,6 +2815,7 @@ document.addEventListener('click', (e) => {
   else if (editing && d.move !== undefined) {
     S.moving = { id: editing.id, back: S.sheet.back };
     S.mode = editing.type === 'kickout' ? editing.team : editing.type === 'opp_shot' ? 'oppshot' : 'attack';
+    S.finger = null;
     S.pending = blankPending();
     banner('');
     closeSheet();

@@ -67,4 +67,4 @@
 }
 
 /* The last kickout: a line from the kick to where it landed. */
-#live[data-layout="board"] .ko-line { stroke: #141416; stroke-width: .45; stroke-dasharray: 1.6 1.2; }
+.ko-line { stroke: #141416; stroke-width: .45; stroke-dasharray: 1.6 1.2; }
