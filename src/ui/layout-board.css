@@ -1,0 +1,70 @@
+/* "One board" match screen (2026-12-27). Everything is under
+   #live[data-layout="board"], so the other versions are untouched. */
+#live[data-layout="board"] #tabs { display: none; }
+
+/* Over the pitch: direction, messages, then Make a sub and Card. */
+#live[data-layout="board"] .pitch-area { grid-template-columns: auto minmax(0, 1fr) auto; padding-top: 6px; padding-bottom: 6px; }
+#live[data-layout="board"] .pitch-area > .filters { grid-column: 3; visibility: visible; flex-wrap: nowrap; }
+#live[data-layout="board"] .filters button { min-height: 44px; padding: 0 14px; font-size: 14px; background: #fff; border: 1px solid var(--ink); }
+#live[data-layout="board"] #flip { min-height: 44px; }
+#live[data-layout="board"] .pitch-area > .live-msg { min-height: 44px; }
+
+#live[data-layout="board"] #panelBody { display: flex; flex-direction: column; gap: 8px; }
+#live[data-layout="board"] .b-top { flex: none; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; min-height: 44px; }
+#live[data-layout="board"] .b-top .hint { height: auto; min-height: 44px; font-size: 14px; line-height: 1.2; color: var(--ink); white-space: normal; flex-wrap: wrap; gap: 0 6px; align-content: center; }
+#live[data-layout="board"] .b-top .hint .link { padding-left: 0; }
+#live[data-layout="board"] .hint.moving { flex-wrap: nowrap; }
+#live[data-layout="board"] .b-free { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 10px; border: 1px solid var(--ink); font-size: 14px; font-weight: 700; line-height: 1.1; cursor: pointer; }
+#live[data-layout="board"] .b-free input { width: 20px; height: 20px; min-height: 0; flex: none; margin: 0; accent-color: var(--ink); }
+#live[data-layout="board"] .b-free small { display: block; font-size: 11.5px; font-weight: 500; color: var(--muted); }
+#live[data-layout="board"] .b-free:has(input:checked) { background: var(--ink); color: #fff; }
+#live[data-layout="board"] .b-free:has(input:checked) small { color: #fff; }
+#live[data-layout="board"] .b-isfree { display: none; }
+#live[data-layout="board"] #panelBody:has(#fromFree:checked) .b-isfree { display: inline; background: var(--ink); color: #fff; padding: 0 5px; margin-left: 6px; }
+
+/* One block a team: a heavy rule over each, and theirs on grey. */
+#live[data-layout="board"] .b-block { display: flex; flex-direction: column; gap: 4px; border-top: 2px solid var(--rule); margin: 0 -14px; padding: 5px 14px 0; }
+#live[data-layout="board"] .b-block.them { background: #ecece8; padding-bottom: 8px; }
+#live[data-layout="board"] .b-block h4 { margin: 0; font-size: 12.5px; line-height: 15px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#live[data-layout="board"] .b-block.to { border-top-width: 0; padding-top: 0; }
+#live[data-layout="board"] .b-row { display: grid; gap: 5px; min-height: 44px; }
+#live[data-layout="board"] .b-row.n1 { grid-template-columns: 1fr; }
+#live[data-layout="board"] .b-row.n2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+#live[data-layout="board"] .b-row.n3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+#live[data-layout="board"] .b-row.n4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+#live[data-layout="board"] .b-row.n5 { grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(0, .8fr); }
+#live[data-layout="board"] .b-row .out { min-height: 44px !important; padding: 0 2px; font-size: 16px; }
+#live[data-layout="board"] .b-row .out[data-attack="turnover"] { font-size: 15px; }
+#live[data-layout="board"] .b-row .out.neutral { border: 1px solid var(--ink); }
+#live[data-layout="board"] .b-ko { font-size: 14px !important; line-height: 1.15; overflow: hidden; }
+#live[data-layout="board"] .b-ko b, #live[data-layout="board"] .b-ko span { display: block; }
+#live[data-layout="board"] .b-ko b.long { font-size: 11.5px; letter-spacing: -.02em; }
+#live[data-layout="board"] .b-ko .tdot { margin-right: 4px; }
+
+/* The player question and Make a sub take the board's place. */
+#live[data-layout="board"] .b-ask { display: flex; flex-direction: column; gap: 6px; }
+#live[data-layout="board"] .b-ask h3 { margin: 0; font-size: 19px; font-weight: 800; line-height: 1.2; }
+#live[data-layout="board"] .b-ask > p { margin: 0; font-size: 13.5px; line-height: 1.25; color: var(--muted); }
+#live[data-layout="board"] .b-players { display: flex; flex-direction: column; gap: 4px; }
+#live[data-layout="board"] .b-players .frow { gap: 4px; min-height: 44px; }
+#live[data-layout="board"] .b-players .frow > * { flex-basis: calc((100% - 8px) / 3); }
+#live[data-layout="board"] .b-players .chip { min-height: 44px !important; font-size: 17px; }
+#live[data-layout="board"] .b-players.bench { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: minmax(44px, 60px); align-content: start; }
+#live[data-layout="board"] .b-ask .b-row button { padding: 0 6px; font-size: 15px; background: #fff; border: 1px solid var(--ink); }
+#live[data-layout="board"] .b-ask .b-row button.danger { color: var(--miss); border-color: var(--miss); }
+
+#live[data-layout="board"] .chip.named .nm { line-height: 1.3; }
+
+/* iPad landscape: the rows share the whole height, so the buttons are as big as
+   the screen and the stats being tracked allow, and never move. */
+@media (min-width: 901px) {
+  #live[data-layout="board"] #panelBody, #live[data-layout="board"] .b-ask { flex: 1 1 0; min-height: 0; }
+  #live[data-layout="board"] .b-block { flex: var(--n) 1 auto; }
+  #live[data-layout="board"] .b-block .b-row { flex: 1 1 44px; max-height: 80px; }
+  #live[data-layout="board"] .b-players { flex: 1 1 auto; min-height: 0; }
+  #live[data-layout="board"] .b-players .frow { flex: 1 1 44px; max-height: 64px; }
+  #live[data-layout="board"] .b-ask .b-row { flex: none; }
+}
+
+/* The last kickout: a line from the kick to where it landed. */
+#live[data-layout="board"] .ko-line { stroke: #141416; stroke-width: .45; stroke-dasharray: 1.6 1.2; }

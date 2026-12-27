@@ -71,6 +71,15 @@ await click('#openHelp'); await report('help-sheet'); await page.screenshot({ pa
 await click('#openExport'); await report('export-sheet'); await click('#sheet [data-close]');
 await click('#nextHalf'); await report('half-sheet'); await click('#sheet [data-close]');
 await click('#viewToggle'); await page.waitForTimeout(300); await report('stats');
+// The "One board" version: board, spot and free set, player question, sub (each kind of button in board.mjs).
+await click('#viewToggle');
+await click('#openHelp'); await click('#sheet [data-open-layout]'); await click('#sheet [data-layout="board"]'); await report('layout-sheet'); await click('#sheet [data-close]');
+await page.clock.fastForward(1000); await report('board');
+await page.mouse.click(box.x + box.width * 0.8, box.y + box.height * 0.3); await click('#fromFree'); await report('board-spot');
+await click('[data-attack="point"]'); await report('board-question');
+await page.clock.fastForward(1000); await click('.b-ask [data-scorer-skip]'); await page.clock.fastForward(1000);
+await click('[data-attack="turnover"]'); await page.clock.fastForward(1000); await click('.b-ask [data-scorer="14"]'); await report('board-how');
+await click('[data-sub-start]'); await report('board-sub-on'); await click('[data-sub-on]'); await report('board-sub-off');
 console.log(errors);
 console.log(failed ? 'FAILED' : 'ALL OK');
 await b.close();

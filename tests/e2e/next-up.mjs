@@ -15,7 +15,8 @@ await click(page, '#clockToggle'); await tick();
 
 await tapPitch(page, 40, 120); await click(page, '[data-field-player]'); await click(page, '[data-attack="point"]');
 check('our point: their kickout', await tab(), 'theirs');
-check('hint names it', await page.locator('#panelBody .hint').innerText(), 'Abbeykillix kickout: tap where it landed');
+const opp = await page.locator('#strip .lab.them').textContent(); // first team on the pick-list
+check('hint names it', (await page.locator('#panelBody .hint').innerText()).replace(/\s+/g, ' '), `${opp} kickout: tap where it landed`);
 await page.screenshot({ path: OUT + '/next-ko.png' });
 await tapPitch(page, 40, 90); await click(page, '[data-ko="1-clean"]');
 check('after the kickout: Attack', await tab(), 'attack');
@@ -31,7 +32,7 @@ await tick();
 await click(page, '[data-attack], [data-mode="attack"]'); await tapPitch(page, 40, 120); await click(page, '[data-attack="wide"]');
 check('no player: asks, with the kickout tab behind it', [await tab(), await page.locator('#sheet[open]').count()], ['theirs', 1]);
 await tick(); await click(page, '#sheet [data-set-scorer], #sheet .chip');
-const log = (await liveMeta(page)).log.filter((e) => !e.deleted);
+const log = (await liveMeta(page)).log.filter((e) => !e.deleted).sort((a, b) => a.seq - b.seq);
 check('kickout is theirs, won by us', [log[1].type, log[1].team, log[1].outcome], ['kickout', 'theirs', 'lost_clean']);
 
 await click(page, '#openHelp'); await click(page, '#sheet [data-open-layout]'); await click(page, '#sheet [data-layout="tabs"]'); await click(page, '#sheet [data-close]');

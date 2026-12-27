@@ -27,6 +27,7 @@ import { timelineMarks, timelineHalves } from '../stats/timeline.js';
 import { PLACEHOLDER_SQUAD } from '../placeholder-squad.js';
 import { zipFiles } from '../zip.js';
 import { getLayout, LAYOUTS, layoutChoice, nextTab, setLayout } from './layouts.js';
+import { boardAsk, boardHtml, boardSub, boardTools } from './layout-board.js';
 import { openPdf, clearPdf } from './pdf-view.js';
 import { makeReportPdf, reportFileName } from '../report/pdf.js';
 import { shortTeam } from '../squad.js';
@@ -53,6 +54,7 @@ const S = {
   showSubs: false,
   moving: null, // event being re-placed on the pitch: { id, back }
   needSpot: null, // just logged with no spot: { id, at }; the next pitch tap fills it
+  asking: null, // One board: the event the panel is asking a player for: { id, subs }
   recent: [], // [{ id, at }]
   sheet: null, // what the dialog is showing: { kind, id? }
   squad: [], // the long list, saved on the device
@@ -1113,7 +1115,7 @@ function handleHomeClick(b) {
     setLayout(d.layout);
     showLayoutName();
     renderSheet();
-    if (S.meta && !S.fixing) { S.mode = 'attack'; S.pending = blankPending(); S.autoTab = null; render(); }
+    if (S.meta && !S.fixing) { S.mode = 'attack'; S.pending = blankPending(); S.autoTab = null; S.asking = null; render(); }
     return true;
   }
   if (b.id === 'goNew') startNewFromHome();
@@ -1172,7 +1174,7 @@ function logEvent(fields, at = null) {
   saveLogged(ev);
   S.recent = [...S.recent, { id: ev.id, at: t }].slice(-CONFIG.RECENT_MAX);
   setTimeout(renderRecent, CONFIG.UNDO_WINDOW_MS + 50);
-  if (S.needSpot) setTimeout(renderStrip, CONFIG.SPOT_WINDOW_MS + 50);
+  if (S.needSpot) setTimeout(() => { renderStrip(); if (S.asking && !$('.panel').matches(':active')) render(); }, CONFIG.SPOT_WINDOW_MS + 50);
   render();
   return ev;
 }
@@ -1244,7 +1246,7 @@ function followHalf() {
 function resetLive() {
   Object.assign(S, {
     mode: 'attack', pending: blankPending(), filters: { half: 'all', source: 'all', player: 'all' }, statsMap: 'shots-us',
-    showSubs: false, moving: null, needSpot: null, recent: [], sheet: null, subMode: null, undone: null, howFor: null, binKey: '', autoTab: null,
+    showSubs: false, moving: null, needSpot: null, recent: [], sheet: null, subMode: null, undone: null, howFor: null, binKey: '', autoTab: null, asking: null,
   });
   lastLogTap = { key: '', at: 0 };
   koRepeatArmed = { team: '', at: 0 };
@@ -1274,8 +1276,13 @@ function onTap(p) {
   }
   const ask = spotAsk();
   if (ask) { S.needSpot = null; placeEvent(ask.id, p); return; }
+  panelAt = 0;
+  // One board, player question not answered: play moved on, so it stays as unsure.
+  const left = S.asking?.id;
+  S.asking = null;
   S.pending = { ...S.pending, x: p.x, y: p.y };
   render();
+  if (left) askHow(left);
 }
 
 // Give a logged event its spot (same wrong-end check as when it's logged).
@@ -1440,14 +1447,14 @@ function fieldChips(selected) {
 }
 
 // The line above the buttons: what the next pitch tap does.
-function hintLine(ask) {
+function hintLine(ask, set = 'Spot set ✓') {
   const mv = S.moving && byId(S.moving.id);
   if (mv) {
     const l = lastLabel(mv);
     return `<p class="hint moving"><span>Moving: <b>${esc(`${l.min} ${l.who ? `${l.who} ${l.head}` : `${l.sub}, ${l.head}`}`)}</b></span><button class="link" data-move-cancel>Cancel</button></p>`;
   }
   const stopped = Clock.isRunning(S.meta.clock) ? '' : '<b class="amb">Clock stopped</b> ';
-  return `<p class="hint">${stopped}${S.pending.x == null ? ask : 'Spot set ✓ <button class="link" data-clear-spot>clear</button>'}</p>`;
+  return `<p class="hint">${stopped}${S.pending.x == null ? ask : `${set} <button class="link" data-clear-spot>clear</button>`}</p>`;
 }
 
 // In a sheet that logs something: say why its buttons are grey.
@@ -1528,6 +1535,46 @@ function kickoutPanel() {
     <p class="muted small">Out of play = lost for the kicker. Free won off the kickout = break, won by that team.</p>`;
 }
 
+// ---------- One board (layout-board.js) ----------
+const isBoard = () => getLayout() === 'board';
+// Buttons in the panel change under the finger when the board gives way to a
+// question or comes back, so the second half of a double tap there is dropped.
+let panelView = '';
+let panelAt = 0;
+
+function boardPanel() {
+  const ev = S.asking && byId(S.asking.id);
+  // Undone, or answered in the edit sheet meanwhile.
+  if (!ev || ev.deleted || ev.player != null || ev.noPlayer) S.asking = null;
+  const view = S.moving ? 'board' : S.subMode ? `sub ${S.subMode.onId}` : S.asking ? `ask ${ev.id} ${!!S.asking.subs}` : 'board';
+  if (view !== panelView) { panelView = view; if (lastDown.panel) panelAt = now(); }
+  if (view.startsWith('sub')) return boardSubPanel();
+  if (view.startsWith('ask')) return boardAskPanel(ev);
+  return boardHtml({ us: US, opp: esc(themShort()), tracked: S.meta.tracked ?? {}, fromFree: S.pending.fromFree, hint: hintLine('Tap the spot, then the result', '<b>Spot set. Now the result.</b>') });
+}
+
+function boardAskPanel(ev) {
+  const q = scorerAsk(ev);
+  const lineup = S.meta.lineup ?? [];
+  const on = askField(ev).slots.filter(Boolean);
+  const { starters, max } = CONFIG.PLAYER_NUMBERS;
+  const bench = lineup.length ? lineup.filter((p) => !on.includes(p)).map((p) => q.chip(p.number, p)) : Array.from({ length: max - starters }, (_, i) => q.chip(starters + 1 + i));
+  const note = noSpot(ev) && spotAsk() ? '<b class="amb">No spot</b> Tap the pitch to add it.' : 'Not sure? Tap Unsure, or just tap the pitch and carry on.';
+  return boardAsk({ title: q.ask, note, rows: q.rows, bench, benchLabel: lineup.length ? `Subs (${bench.length})` : 'Numbers 16+', showBench: S.asking.subs, none: q.none, noun: q.noun });
+}
+
+function boardSubPanel() {
+  const { slots, bench } = fieldState(S.meta.lineup ?? [], S.log);
+  const mark = cardMarker();
+  const off = (p) => (p ? `<button class="chip named ${mark(p.number, p.playerId)}" data-field-player="${p.number}" ${offAttr(mark(p.number, p.playerId))}>${nameTag(p)}</button>` : '<span class="chip empty"></span>');
+  const on = bench.find((p) => p.playerId === S.subMode.onId);
+  return boardSub({
+    on: on && esc(playerText(on.number)), blood: S.subMode.blood,
+    rows: FORMATION_ROWS.map((r) => `<div class="frow">${r.map((i) => off(slots[i - 1])).join('')}</div>`).join(''),
+    bench: bench.map((p) => `<button class="chip named" data-sub-on="${esc(p.playerId)}">${nameTag(p)}</button>`),
+  });
+}
+
 function filtersHtml() {
   const f = S.filters;
   const seg = (key, opts) => `<div class="seg">${opts.map(([v, l]) => `<button data-filter="${key}" data-value="${v}" class="${sel(String(f[key]) === String(v))}">${l}</button>`).join('')}</div>`;
@@ -1557,22 +1604,28 @@ function render() {
 
   if (!tabs().some(([k]) => k === S.mode)) S.mode = 'attack';
   const live = $('#live');
+  const board = isBoard();
+  live.dataset.layout = getLayout();
   const [u1, u2] = m.colours?.us ?? CONFIG.TEAM_COLOURS;
   const [t1, t2] = m.colours?.them ?? CONFIG.OPP_COLOURS;
   Object.entries({ '--us1': u1, '--us2': u2, '--them1': t1, '--them2': t2 }).forEach(([k, v]) => live.style.setProperty(k, v));
   $('#tabs').classList.toggle('four', tabs().length > 3);
   $('#tabs').innerHTML = tabs().map(([k, l]) => `<button data-mode="${k}" role="tab" aria-selected="${S.mode === k}" class="${S.mode === k ? 'on' : ''}">${tdot(k === 'theirs' || k === 'oppshot' ? 'them' : 'us')}${l}</button>`).join('');
-  $('#panelBody').innerHTML = S.mode === 'attack' ? attackPanel() : S.mode === 'oppshot' ? oppShotPanel() : kickoutPanel();
+  $('#panelBody').innerHTML = board ? boardPanel() : S.mode === 'attack' ? attackPanel() : S.mode === 'oppshot' ? oppShotPanel() : kickoutPanel();
   // Clock stopped: grey, but a tap still says why nothing was logged.
   $('#panelBody').classList.toggle('stopped', !Clock.isRunning(m.clock));
   renderStatsView();
-  $('#filters').innerHTML = S.mode === 'attack' || S.mode === 'oppshot' ? filtersHtml() : '';
+  $('#filters').innerHTML = board ? boardTools(m.lineup?.length ? fieldState(m.lineup, S.log).bench.length : null) : S.mode === 'attack' || S.mode === 'oppshot' ? filtersHtml() : '';
   const arrow = m.dir === 'right' ? `${US} attack →` : `← ${US} attack`;
   $('#dirLabel').textContent = arrow;
 
   const shotMode = S.mode === 'attack' || S.mode === 'oppshot';
   const ko = shotMode ? null : sum[S.mode === 'ours' ? 'kickoutsOurs' : 'kickoutsTheirs'];
-  pitch.render({
+  // One board: both teams' shots this half (each at its own end) and the last kickout.
+  const half = { half: m.clock.half };
+  if (board) pitch.render({ dir: m.dir, mode: 'attack', shots: [...shotList(S.log, half), ...oppShotList(S.log, half)],
+    kickouts: sortEvents(activeEvents(S.log)).filter((e) => e.type === 'kickout' && e.half === half.half).slice(-1), pending: S.pending.x == null ? null : S.pending });
+  else pitch.render({
     dir: m.dir,
     mode: shotMode ? 'attack' : 'kickout',
     // Their shots sit at our goal end, as they happened (not turned round).
@@ -1598,7 +1651,7 @@ function render() {
 const fits = new Map();
 function fitPanel() {
   const p = document.querySelector('.panel');
-  if (!p || $('#live').hidden || !p.clientHeight || matchMedia('(max-width: 900px)').matches) return;
+  if (!p || isBoard() || $('#live').hidden || !p.clientHeight || matchMedia('(max-width: 900px)').matches) return;
   const m = S.meta;
   const key = [innerWidth, innerHeight, p.clientHeight, S.mode, tabs().map(([, l]) => l), S.showSubs, S.subMode ? 'sub' : '', m.lineup?.length, m.tracked?.turnovers].join('|');
   const set = (f) => p.style.setProperty('--fit', String(f));
@@ -2032,6 +2085,39 @@ function flagsHtml(halves) {
   </details>`;
 }
 
+// Who was on when it was logged: One board can still be asking after a later sub.
+const askField = (ev) => fieldState(S.meta.lineup ?? [], S.log.filter((e) => e.seq <= ev.seq));
+// The player question after a result: its words and its player buttons.
+function scorerAsk(ev) {
+  const lineup = S.meta?.lineup ?? [];
+  const mark = cardMarker();
+  const chip = (n, p) => `<button class="chip ${p ? 'named' : ''} ${mark(n, p?.playerId)}" data-scorer="${n}" ${offAttr(mark(n, p?.playerId))}>${p ? nameTag(p) : `${n}${cardMarks('ours', n)}`}</button>`;
+  const slots = lineup.length ? askField(ev).slots : null;
+  const rows = FORMATION_ROWS.map((r) => `<div class="frow">${r.map((i) => (slots ? (slots[i - 1] ? chip(slots[i - 1].number, slots[i - 1]) : '<span class="chip empty"></span>') : chip(i))).join('')}</div>`).join('');
+  const def = outcomeDef(ev.type, ev.outcome);
+  const what = def.label.toLowerCase();
+  const noun = ev.type === 'turnover' ? 'turnover' : def.score ? 'score' : def.shot ? 'shot' : 'attack';
+  const ask = ev.type === 'turnover' ? (ev.outcome === 'won' ? 'Who won the ball back?' : 'Who lost the ball?')
+    : def.score ? `Who scored the ${esc(what)}?` : def.shot ? `Who took the shot? (${esc(what)})` : 'Who had the ball? (turnover)';
+  // Turnovers: "No single player" is a real answer (their stray kick, a
+  // free, a miskick out). Plain button; the How? strip follows, same as
+  // after picking a player (JJ 2026-12-23).
+  const none = howOptions(ev.type, ev.outcome) ? '<button data-scorer-none>No single player</button>' : '';
+  return { ask, noun, none, rows, chip };
+}
+// It is a sheet, or on One board it takes the panel's place.
+function askScorer(id) {
+  if (!isBoard()) { openSheet({ kind: 'scorer', id }); return; }
+  S.asking = { id };
+  render();
+}
+const scorerId = () => (S.sheet ? (S.sheet.kind === 'scorer' ? S.sheet.id : null) : S.asking?.id ?? null);
+function closeScorer() {
+  if (S.asking) { S.asking = null; render(); } else closeSheet();
+}
+// Unsure: the event stays as it is, with no player.
+function skipScorer() { const id = scorerId(); closeScorer(); if (id) askHow(id); }
+
 function renderSheet() {
   renderSheetBody();
   $('#sheet').setAttribute('aria-label', $('#sheet h2')?.textContent ?? '');
@@ -2144,21 +2230,7 @@ function renderSheetBody() {
         <button data-sq-export>Export list</button>
       </div>`}`;
   } else if (sh.kind === 'scorer') {
-    const ev = byId(sh.id);
-    const lineup = S.meta?.lineup ?? [];
-    const mark = cardMarker();
-    const chip = (n, p) => `<button class="chip ${p ? 'named' : ''} ${mark(n, p?.playerId)}" data-scorer="${n}" ${offAttr(mark(n, p?.playerId))}>${p ? nameTag(p) : `${n}${cardMarks('ours', n)}`}</button>`;
-    const slots = lineup.length ? fieldState(lineup, S.log).slots : null;
-    const rows = FORMATION_ROWS.map((r) => `<div class="frow">${r.map((i) => (slots ? (slots[i - 1] ? chip(slots[i - 1].number, slots[i - 1]) : '<span class="chip empty"></span>') : chip(i))).join('')}</div>`).join('');
-    const def = outcomeDef(ev.type, ev.outcome);
-    const what = def.label.toLowerCase();
-    const noun = ev.type === 'turnover' ? 'turnover' : def.score ? 'score' : def.shot ? 'shot' : 'attack';
-    const ask = ev.type === 'turnover' ? (ev.outcome === 'won' ? 'Who won the ball back?' : 'Who lost the ball?')
-      : def.score ? `Who scored the ${esc(what)}?` : def.shot ? `Who took the shot? (${esc(what)})` : 'Who had the ball? (turnover)';
-    // Turnovers: "No single player" is a real answer (their stray kick, a
-    // free, a miskick out). Plain button; the How? strip follows, same as
-    // after picking a player (JJ 2026-12-23).
-    const none = howOptions(ev.type, ev.outcome) ? '<button data-scorer-none>No single player</button>' : '';
+    const { ask, noun, none, rows } = scorerAsk(byId(sh.id));
     d.innerHTML = `<h2>${ask}</h2>
       <p class="muted">Players on the pitch now. <b>Unsure</b> = someone did, but you don't know who: kept and listed at half time to fix.</p>
       <div class="formation scorer-pick">${rows}</div>
@@ -2216,6 +2288,7 @@ function renderSheetBody() {
 // What each button means, so every game is logged the same way (JJ, 2026-12-13).
 function helpHtml() {
   const t = esc(themShort());
+  const board = isBoard();
   const sw = (cls, label) => `<span class="hb ${cls}">${label}</span>`;
   return `<div class="sheet-head"><button class="back" data-close>‹ Back</button><h2>What each button means</h2><button class="push-right" data-open-layout>Match screen: ${LAYOUTS[getLayout()].label}</button></div>
     <div class="help-cols"><div>
@@ -2223,24 +2296,24 @@ function helpHtml() {
     <p>Starts when ${US} carry or kick the ball past <b>our own ${CONFIG.ATTACK_START_LINE_M}</b> in possession. Recycling back out is the same attack. Ends on a <b>shot</b> or a <b>turnover</b>. A foul won does <b>not</b> end it.</p>
     <h3>Shots</h3>
     <p>${sw('score', 'Point')} ${sw('score', '2-pointer')} ${sw('score', 'Goal')} = scored. 2-pointer = from outside the ${CONFIG.TWO_POINT_ARC_M} m arc.</p>
-    <p>${sw('miss', 'Wide')} missed the posts. ${sw('miss', 'Dropped short')} fell short / caught by the keeper. ${sw('miss', 'Blocked')} blocked or saved.</p>
+    <p>${sw('miss', 'Wide')} missed the posts. ${sw('miss', board ? 'Short' : 'Dropped short')} fell short / caught by the keeper. ${sw('miss', 'Blocked')} blocked or saved.</p>
     <p>Tick <b>From a free</b> for frees, penalties, 45s and marks.</p>
     <h3>Turnovers</h3>
-    <p>${sw('neutral', 'Turnover')} <b>grey</b>: our attack ended because we lost the ball. Ends the attack.</p>
-    <p>${sw('score', 'T/O won')} <b>green</b>: we won the ball back from ${t} in open play (tackle, interception, loose ball). Not kickouts.</p>
-    <p>${sw('miss', 'T/O lost')} <b>red</b>: we lost the ball <b>before</b> an attack started (inside our own ${CONFIG.ATTACK_START_LINE_M}). Never for a lost attack, or it counts twice.</p>
+    <p>${sw('neutral', 'Turnover')}${board ? '' : ' <b>grey</b>'}: our attack ended because we lost the ball. Ends the attack.</p>
+    <p>${sw(board ? 'neutral' : 'score', 'T/O won')}${board ? '' : ' <b>green</b>'}: we won the ball back from ${t} in open play (tackle, interception, loose ball). Not kickouts.</p>
+    <p>${sw(board ? 'neutral' : 'miss', 'T/O lost')}${board ? '' : ' <b>red</b>'}: we lost the ball <b>before</b> an attack started (inside our own ${CONFIG.ATTACK_START_LINE_M}). Never for a lost attack, or it counts twice.</p>
     <p class="muted">A free given away in possession is a turnover. Don't know who? <b>Unsure</b>. Nobody to credit (stray kick, free, miskick out)? <b>No single player</b>. After a player, optional <b>How?</b> buttons show for ${CONFIG.TO_HOW_WINDOW_MS / 1000} s.</p>
     </div><div>
     <h3>Kickouts</h3>
     <p>Tap where it landed, then who won it.</p>
     <p><b>Clean</b>: caught or picked up uncontested. A mark = won clean.<br><b>Break</b>: contested, it breaks loose; whoever gets the ground ball wins it.<br><b>Out of play</b>: lost for the kicker.<br>Free won off the kickout = <b>break</b>, won by the team given the free.<br>Two kickouts in a row by one team: the second needs a second tap (stops double logs).</p>
     <h3>${t} shots</h3>
-    <p>Tap where they shot from, then the outcome. No player. Scores go on their score automatically. Tap their score card to jump to this tab.</p>
+    <p>Tap where they shot from, then the outcome. No player. Scores go on their score automatically.${board ? '' : ' Tap their score card to jump to this tab.'}</p>
     <h3>Cards</h3>
     <p>Yellow: noted. Black: ${CONFIG.SIN_BIN_MIN} min sin bin, the player is marked off. Red: off for the rest of the match. A 2nd yellow: log a red.</p>
     <h3>Clock</h3>
     <p>Nothing logs while the clock is stopped. Tap the time to nudge it to the referee's watch, or to go back if Next half was tapped by mistake.</p>
-    ${S.meta?.tracked?.attack_chains ? `<h3>Attack chains</h3><p>An attack starts from the last ball ${US} won. Log each ${sw('score', 'T/O won')} <b>before</b> its attack, or it shows "start not logged".</p>` : ''}
+    ${S.meta?.tracked?.attack_chains ? `<h3>Attack chains</h3><p>An attack starts from the last ball ${US} won. Log each ${sw(board ? 'neutral' : 'score', 'T/O won')} <b>before</b> its attack, or it shows "start not logged".</p>` : ''}
     </div></div>
     <div class="row end"><button class="primary" data-close>Done</button></div>`;
 }
@@ -2403,11 +2476,11 @@ let lastUndoAt = 0; // a double tap on Undo must not hit the Redo that takes its
 // A quick second tap in the same place, just after a sheet opened or shut, was
 // meant for what was there before. Swallow it, on the pitch too.
 let sheetMovedAt = 0;
-let lastDown = { x: -99, y: -99 };
+let lastDown = { x: -99, y: -99, panel: false };
 let strayTap = false;
 document.addEventListener('pointerdown', (e) => {
   strayTap = !!S.meta && !$('#live').hidden && now() - sheetMovedAt < CONFIG.DOUBLE_TAP_MS && Math.hypot(e.clientX - lastDown.x, e.clientY - lastDown.y) < 30;
-  lastDown = { x: e.clientX, y: e.clientY };
+  lastDown = { x: e.clientX, y: e.clientY, panel: !!e.target.closest?.('#panelBody') };
   if (strayTap) e.stopPropagation();
 }, true);
 document.addEventListener('click', (e) => {
@@ -2463,8 +2536,10 @@ document.addEventListener('click', (e) => {
   if (!S.meta) return;
   const d = b.dataset;
   if (S.fixing && handleFixClick(d)) return;
+  if (isBoard() && b.closest('#panelBody') && now() - panelAt < CONFIG.DOUBLE_TAP_MS) return;
   // The player sheet belongs to the event just logged; any other button ends a spot job.
-  if (S.sheet?.kind !== 'scorer') endSpotJobs();
+  const answers = S.asking && !S.sheet && !!b.closest('.b-ask');
+  if (S.sheet?.kind !== 'scorer' && !answers) endSpotJobs();
   const inSheet = !!b.closest('#sheet');
   const editing = inSheet && S.sheet?.kind === 'edit' ? byId(S.sheet.id) : null;
   // Nothing is logged while the clock is stopped (corrections to their score are fine).
@@ -2491,7 +2566,7 @@ document.addEventListener('click', (e) => {
     $('#panelBody').style.setProperty('--dx', `${dir * 14}px`);
     replay($('#panelBody'), 'tab-in'); // the pitch just swaps (JJ: a fade there flashed)
   }
-  else if (d.subs !== undefined) { if (S.sheet) { S.sheet.subs = !S.sheet.subs; renderSheet(); } else { S.showSubs = !S.showSubs; render(); } }
+  else if (d.subs !== undefined) { if (S.sheet) { S.sheet.subs = !S.sheet.subs; renderSheet(); } else if (S.asking) { S.asking.subs = !S.asking.subs; render(); } else { S.showSubs = !S.showSubs; render(); } }
   else if (d.subStart !== undefined) { S.subMode = { onId: null, blood: false }; render(); }
   else if (d.subOn) { S.subMode = { ...S.subMode, onId: d.subOn }; render(); }
   else if (d.subCancel !== undefined) { S.subMode = null; render(); }
@@ -2534,7 +2609,7 @@ document.addEventListener('click', (e) => {
     const ev = logEvent({ type: 'attack', outcome: d.attack, player: p.player, ...spot, fromFree: shot && p.fromFree });
     // A shot with no player picked: ask who took it (players on the pitch now).
     const ask = p.player == null && (shot || S.meta.tracked?.player_on_attacks !== false);
-    if (ask) openSheet({ kind: 'scorer', id: ev.id });
+    if (ask) askScorer(ev.id);
     else if (d.attack === 'turnover') askHow(ev.id);
   } else if (d.oppshot) {
     const p = S.pending;
@@ -2545,7 +2620,7 @@ document.addEventListener('click', (e) => {
     S.pending = blankPending();
     const ev = logEvent({ type: 'turnover', outcome: d.to, player: p.player });
     // Player first, then "how" (JJ): the how buttons wait for the player sheet.
-    if (p.player == null) openSheet({ kind: 'scorer', id: ev.id }); else askHow(ev.id);
+    if (p.player == null) askScorer(ev.id); else askHow(ev.id);
   } else if (d.ko) {
     const [we, contest] = d.ko.split('-');
     const team = d.koTeam ?? S.mode; // whose kickout: said by the button, else by the tab
@@ -2564,7 +2639,8 @@ document.addEventListener('click', (e) => {
     logEvent({ type: 'kickout', team, outcome: kickoutOutcome(team, we === '1', contest), x, y });
   } else if (b.id === 'oppScoreBtn') {
     // Tracking their shots: their score comes from the shot tab instead.
-    if (S.meta.tracked?.opp_shots) { if (S.mode !== 'oppshot') { S.mode = 'oppshot'; S.pending = blankPending(); render(); } } else openSheet({ kind: 'opp' });
+    if (isBoard() && S.meta.tracked?.opp_shots) banner(`${them()} score? Tap the spot, then their result on the right.`, 4000);
+    else if (S.meta.tracked?.opp_shots) { if (S.mode !== 'oppshot') { S.mode = 'oppshot'; S.pending = blankPending(); render(); } } else openSheet({ kind: 'opp' });
   }
   else if (d.opp) {
     const delta = Number(d.delta);
@@ -2662,18 +2738,19 @@ document.addEventListener('click', (e) => {
     const prevHalf = { clock: left > 0 ? S.meta.clock : stopped, dir: S.meta.dir };
     S.meta = { ...S.meta, prevHalf, clock: Clock.nextHalf(stopped), dir: flip ? (S.meta.dir === 'right' ? 'left' : 'right') : S.meta.dir };
     followHalf();
+    S.asking = null;
     saveChange(); closeSheet(); render();
-  } else if (d.scorer && S.sheet?.kind === 'scorer') {
+  } else if (d.scorer && scorerId()) {
     const n = Number(d.scorer);
-    const id = S.sheet.id;
-    closeSheet();
+    const id = scorerId();
+    closeScorer();
     if (byId(id)) { patchEvent(id, { player: n, playerId: playerIdFor(n) }); askHow(id); }
-  } else if (d.scorerNone !== undefined && S.sheet?.kind === 'scorer') {
-    const id = S.sheet.id;
-    closeSheet();
+  } else if (d.scorerNone !== undefined && scorerId()) {
+    const id = scorerId();
+    closeScorer();
     if (byId(id)) { patchEvent(id, { player: null, playerId: null, noPlayer: true }); askHow(id); }
-  } else if (d.scorerSkip !== undefined) { const id = S.sheet?.kind === 'scorer' ? S.sheet.id : null; closeSheet(); if (id) askHow(id);
-  } else if (d.scorerCancel !== undefined && S.sheet?.kind === 'scorer') { const id = S.sheet.id; closeSheet(); if (byId(id)) removeEvent(id);
+  } else if (d.scorerSkip !== undefined) { skipScorer();
+  } else if (d.scorerCancel !== undefined && scorerId()) { const id = scorerId(); closeScorer(); if (byId(id)) removeEvent(id);
   } else if (d.pickFile) { prepareFile(d.pickFile);
   } else if (d.saveFile !== undefined) { saveFile(); }
   else if (d.toMenu !== undefined) { closeSheet(); showHome(); }
