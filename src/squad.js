@@ -1,6 +1,7 @@
 // Squad long list and the match-day team picked from it.
 // Pure functions only: the screen and storage live elsewhere.
 
+import { CONFIG } from './config.js';
 import { activeEvents, sortEvents } from './log.js';
 
 // Player buttons are laid out like the team sheet, top to bottom.
@@ -90,6 +91,14 @@ function splitName(name) {
 // "Sean Murphy" -> "Murphy". Used in the PDF lists.
 export function shortName(name) {
   return splitName(name).surname;
+}
+
+// Team name for tight spots (tabs, buttons, report tables): long names become
+// initials, e.g. Gerald Griffins -> GG, Newcastle West -> NW.
+export function shortTeam(name, max = CONFIG.SHORT_NAME_MAX) {
+  if (name.length <= max) return name;
+  const words = name.split(/[\s/-]+/).map((w) => w.replace(/[^\p{L}]/gu, '')).filter(Boolean);
+  return words.length > 1 ? words.slice(0, 3).map((w) => w[0].toUpperCase()).join('') : name.slice(0, max);
 }
 
 // "Eoin Bosco Ryan" -> "Ryan E." (for the player buttons)

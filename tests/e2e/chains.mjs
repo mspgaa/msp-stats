@@ -78,8 +78,8 @@ await click(page, '[data-pick-file="full"]'); await page.waitForSelector('[data-
 const [dl] = await Promise.all([page.waitForEvent('download'), click(page, '[data-save-file]')]);
 await dl.saveAs(OUT + '/chains-ft.pdf');
 const txt = execSync(`pdftotext -layout ${OUT}/chains-ft.pdf -`).toString().replace(/ +/g, ' ');
-check('PDF has 5 pages', /page 5 of 5/.test(txt), true);
-check('PDF attack chains page', /page 3 of 5: Attack chains/.test(txt) && /Their kickout won 2\/2 \(100%\)/.test(txt) && /- Tackle \/ block 0\/1 \(0%\)/.test(txt), true);
+check('PDF has 6 pages', /Page 1 of 6/.test(txt) && /Page 6 of 6/.test(txt), true);
+check('PDF attack chains page', /Page 6 of 6: Attack chains/.test(txt) && /Their kickout won 2\/2 \(100%\)/.test(txt) && /- Tackle \/ block 0\/1 \(0%\)/.test(txt), true);
 const errs = errors.filter((e) => !e.includes('Offline copy not installed'));
 console.log(errs);
 console.log(fails.length || errs.length ? `${fails.length} FAILED` : 'ALL OK');

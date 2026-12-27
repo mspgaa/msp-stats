@@ -82,7 +82,7 @@ await click(page, '[data-pick-file="half"]'); await page.waitForSelector('[data-
 const [dh] = await Promise.all([page.waitForEvent('download'), click(page, '[data-save-file]')]);
 await dh.saveAs(OUT + '/to-how-ht.pdf');
 const ht = execSync(`pdftotext -layout ${OUT}/to-how-ht.pdf -`).toString().replace(/ +/g, ' ');
-check('HT PDF: frees given away tile + how lost bars', /FREES GIVEN AWAY/.test(ht) && /Sideline 1/.test(ht) && /Contact \/ tackle 1/.test(ht) && /Not recorded 1/.test(ht), true);
+check('HT PDF: frees given away tile + how lost bars', /FREES GIVEN AWAY ON THE BALL/.test(ht) && /Sideline 1/.test(ht) && /Contact \/ tackle 1/.test(ht) && /Not recorded 1/.test(ht), true);
 await click(page, '[data-pick-file="full"]'); await page.waitForSelector('[data-save-file]');
 const [dl] = await Promise.all([page.waitForEvent('download'), click(page, '[data-save-file]')]);
 await dl.saveAs(OUT + '/to-how-ft.pdf');
