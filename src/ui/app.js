@@ -2,28 +2,35 @@
 // score, stats and maps are rebuilt from it on every render.
 
 import { CONFIG, matchConfig } from '../config.js';
-import { EVENT_TYPES, createEvent, describe, isShot, kickoutOutcome, kickoutWeWon, missingDetails, outcomeDef, TURNOVER_HOW, TURNOVER_LOST_HOW, howOptions, howLabel } from '../events.js';
-import { appendEvent, activeEvents, attackNumbers, deleteEvent, lastActive, nextSeq, repeatKickout, sortEvents, updateEvent } from '../log.js';
-import { shotSpotFix } from '../pitch.js';
+import { EVENT_TYPES, createEvent, describe, isShot, kickoutOutcome, kickoutWeWon, missingDetails, outcomeDef, TURNOVER_HOW, TURNOVER_LOST_HOW, HOW_ORDER, howOptions, howLabel } from '../events.js';
+import { appendEvent, activeEvents, attackNumbers, deleteEvent, lastActive, nextSeq, isBefore, moveToHalf, repeatKickout, shiftTime, sortEvents, updateEvent } from '../log.js';
+import { arcDoubt, shotSpotFix } from '../pitch.js';
 import * as Clock from '../clock.js';
 import { matchSummary, formatScore, shotList, oppScore, lastScore, cardState, oppShotList, mirrored, CHAIN_STARTS, attackStarts } from '../stats/index.js';
-import { matchResult, seasonSummary } from '../stats/season.js';
+import { lastAndEarlier, matchResult, seasonSummary, seasonYear, seasonYears } from '../stats/season.js';
+import { kickoutsByMatch, seasonKickouts, seasonShooting, seasonTurnovers } from '../stats/season-detail.js';
 import { linkPlayers, playerProfile } from '../stats/players.js';
-import { homeLastHtml, homeMatchesHtml, isKeeper, matchRow, playersHtml, profileHtml, recordText, seasonHtml, tagButtons } from './menu-pages.js';
+import { backupText, homeLastHtml, homeMatchesHtml, isKeeper, matchRow, playersHtml, profileHtml, recordText, tagButtons, yearSeg } from './menu-pages.js';
+import { homeTrendHtml, kickoutsHtml, NO_MATCHES, overviewHtml, seasonTabs, shootingHtml, turnoversHtml } from './season-pages.js';
+import { editDetails, reopenMatch } from '../reopen.js';
 import { eventsToCsv, matchHeader } from '../csv.js';
-import { deleteMatch, loadEvents, loadListRecord, loadMatches, loadSquad, saveEvent, saveList, saveMatch, saveSquad } from '../db.js';
+import { loadListRecord, loadSquad, putMatch } from '../db.js';
+import { allSaved, deleteMatch, isDown, loadEvents, loadMatches, releaseLive, saveEvent, saveList, saveMatch, saveSquad, setUnread, startStore, takeLive, waitingMatches } from './store.js';
+import { isBackedUp } from '../backup.js';
 import { addToList, isListed, removeFromList, searchList } from '../picklist.js';
 import { PRELOADED_LISTS, LATER_SEEDS } from '../preloaded-lists.js';
 import { matchesFromFiles, unzipFiles } from '../import.js';
-import { FORMATION_ROWS, fieldState, buildLineup, lineupEntry, lineupProblems, mergeSquad, parseSquadText, shortName, sortSquad, surnameInitial, normalizePicks, placePlayer, squadToCsv, positionTags, togglePositionTag } from '../squad.js';
+import { FORMATION_ROWS, fieldState, buildLineup, lineupEntry, lineupProblems, mergeSquad, parseSquadText, shortName, sortSquad, surnameInitial, normalizePicks, placePlayer, squadToCsv, positionTags, togglePositionTag, buttonNames, decodeListFile, pickClashes, validNumber } from '../squad.js';
 import { createPitch } from './pitch-view.js';
 import { timelineSvg } from './timeline-view.js';
 import { timelineMarks, timelineHalves } from '../stats/timeline.js';
 import { PLACEHOLDER_SQUAD } from '../placeholder-squad.js';
 import { zipFiles } from '../zip.js';
+import { getLayout, LAYOUTS, layoutChoice, nextTab, setLayout } from './layouts.js';
 import { openPdf, clearPdf } from './pdf-view.js';
 import { makeReportPdf, reportFileName } from '../report/pdf.js';
-import { registerOffline, applyUpdateIfSafe } from '../update.js';
+import { shortTeam } from '../squad.js';
+import { registerOffline, applyUpdateIfSafe, checkForUpdate } from '../update.js';
 import { afterMotion, enablePressedLook, glide, holdToConfirm, replay, segFor, syncAllSegs } from './motion.js';
 import { flaggableStats, isFlagged, toggleFlag, flagSummary } from '../flags.js';
 
@@ -44,7 +51,8 @@ const S = {
   filters: { half: 'all', source: 'all', player: 'all' },
   statsMap: 'shots-us', // stats screen map: shots-us / shots-them / ko-us / ko-them
   showSubs: false,
-  moving: null, // id of an event being re-placed on the pitch
+  moving: null, // event being re-placed on the pitch: { id, back }
+  needSpot: null, // just logged with no spot: { id, at }; the next pitch tap fills it
   recent: [], // [{ id, at }]
   sheet: null, // what the dialog is showing: { kind, id? }
   squad: [], // the long list, saved on the device
@@ -53,28 +61,42 @@ const S = {
   binKey: '', // who's in the sin bin / off now, to redraw when it changes
   lastColours: null, // MSP colours used last match
   comp: '', // competition picked on Season overview and Players
+  year: '', // season picked on Home, Season and Players ('' = the newest)
+  seasonView: 'overview', // Season page: overview / shooting / kickouts / turnovers
+  seasonShots: 'all', // Season, Shooting: all / play / free
   playerGroup: 'all', // Players page: 'all' or a position tag
+  playerSort: null, // Players page: { key, back } once a heading is tapped
+  minShots: 0, // Players page: only players with this many shots
+  fixing: false, // fixing a finished match's events: S.meta / S.log are that match, never live
   player: null, // open profile: { id, view, from }
+  loaded: false, // the team list and pick-lists were read (never write over ones we couldn't read)
+  blocked: null, // why a match wouldn't open: { id, why: 'tab' | 'read' }
+  kept: null, // the match just left, in case the device can't give it back: { meta, log }
   picks: {}, // setup screen: { playerId: { role: 'start'|'sub'|'out', number } }
 };
 
 // ---------- storage ----------
-function persist(promise) {
-  promise.catch((err) => {
-    console.error(err);
-    banner('Could not save to this device. Export the match now.');
-  });
-}
-const saveMeta = () => persist(saveMatch(S.meta));
+// Saves never fail here: store.js keeps what wasn't written, says so and tries again.
+const saveMeta = () => saveMatch(S.meta);
+// Something a backup file should hold has changed (event, notes, flag, team,
+// half), so a file saved before now is out of date. Every such change comes here.
+const stamped = (meta) => ({ ...meta, changedAt: Math.max(now(), (meta.exportedAt ?? 0) + 1) });
+function saveChange() { S.meta = stamped(S.meta); saveMeta(); }
+function saveLogged(ev) { saveEvent(ev); saveChange(); }
 
-function banner(text) {
-  const b = $('#banner');
-  b.textContent = text;
-  b.hidden = !text;
+// While logging, the message sits in the row above the pitch, never over the
+// clock or the score. ms: how long it stays (0 = until the next one).
+let bannerTimer = null;
+function banner(text, ms = 0) {
+  clearTimeout(bannerTimer);
+  for (const b of [$('#banner'), $('#liveMsg')]) { b.textContent = text; b.hidden = !text; }
+  if (text && ms) bannerTimer = setTimeout(() => banner(''), ms);
 }
 
 // Menu pages, and the sidebar item each one belongs to.
 const MENU_PAGES = { home: 'home', matches: 'home', season: 'season', players: 'players', player: 'players' };
+
+const onMenu = () => Object.keys(MENU_PAGES).some((id) => !$(`#${id}`).hidden);
 
 function show(id) {
   for (const s of ['setup', 'live', ...Object.keys(MENU_PAGES)]) {
@@ -106,30 +128,46 @@ function placeNavMark() {
 async function boot() {
   // Ask the browser to keep this app's data (Safari can otherwise clear
   // site data that hasn't been used for a while).
-  navigator.storage?.persist?.().catch(() => {});
+  const asked = navigator.storage?.persist?.().catch(() => false);
   // Offline copy. A new version only switches in on the main menu with no match open.
-  registerOffline(() => { if (!$('#home').hidden && !$('#pdfView').open) showHome(); });
+  registerOffline(() => { if (!$('#home').hidden && !$('#pdfView').open && !$('#sheet').open) showHome(); });
+  showVersion(asked);
+  startStore(() => { if (!S.meta && onMenu() && !$('#sheet').open) { if (S.loaded) refreshMenu(); else loadSaved(); } });
+  const slow = setTimeout(() => banner('Opening the saved matches…'), 1500);
+  try { await loadSaved(); } catch (err) { console.error(err); show('home'); } // always end up somewhere
+  clearTimeout(slow);
+  if ($('#banner').textContent.startsWith('Opening')) banner('');
+}
+
+// Read everything saved on the iPad, then open the live match or the menu.
+async function loadSaved() {
   let matches = [];
+  let squad = [];
+  let seeds = { items: [] };
+  const lists = {};
   try {
     matches = await loadMatches();
+    squad = await loadSquad();
+    seeds = await loadListRecord('seeds');
+    for (const id of ['opposition', 'venue']) lists[id] = await loadListRecord(id);
+    S.loaded = true;
   } catch (err) {
     console.error(err);
-    banner('On-device storage is not available. Data will be lost on reload.');
   }
-  S.squad = sortSquad(await loadSquad().catch(() => []));
+  setUnread(!S.loaded);
+  S.squad = sortSquad(squad);
   if (!S.squad.length) {
     S.squad = mergeSquad([], parseSquadText(PLACEHOLDER_SQUAD), newId);
-    saveSquad(S.squad).catch(() => {});
+    if (S.loaded) saveSquad(S.squad);
   }
-  const seeds = await loadListRecord('seeds').catch(() => ({ items: [] }));
   const seeded = new Set(seeds.items);
-  for (const [id, field] of [['opposition', 'opposition'], ['venue', 'venue']]) {
-    const rec = await loadListRecord(id).catch(() => ({ items: [], preloaded: true }));
+  for (const id of ['opposition', 'venue']) {
+    const rec = lists[id] ?? { items: [], preloaded: false };
     let items = rec.items;
     let changed = !rec.preloaded;
     if (!rec.preloaded) {
       for (const name of PRELOADED_LISTS[id]) items = addToList(items, name);
-      for (const m of matches) items = addToList(items, m[field]);
+      for (const m of matches) items = addToList(items, m[id]);
     }
     for (const name of LATER_SEEDS[id] ?? []) {
       if (seeded.has(`${id}:${name}`)) continue;
@@ -137,37 +175,66 @@ async function boot() {
       seeded.add(`${id}:${name}`);
       changed = true;
     }
-    if (changed) saveList(id, items).catch(() => {});
+    if (changed && S.loaded) saveList(id, items);
     S.lists[id] = items;
   }
-  if (seeded.size !== seeds.items.length) saveList('seeds', [...seeded]).catch(() => {});
-  const lastWithTeam = matches.filter((m) => m.lineup?.length).sort((a, b) => b.createdAt - a.createdAt)[0];
-  for (const p of lastWithTeam?.lineup ?? []) S.picks[p.playerId] = { role: p.role, number: p.number };
-  S.lastColours = matches.filter((m) => m.colours).sort((a, b) => b.createdAt - a.createdAt)[0]?.colours.us ?? null;
-  showVersion();
+  if (S.loaded && seeded.size !== seeds.items.length) saveList('seeds', [...seeded]);
+  const latest = [...matches].sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0));
+  for (const p of latest.find((m) => m.lineup?.length)?.lineup ?? []) S.picks[p.playerId] = { role: p.role, number: p.number };
+  S.lastColours = latest.find((m) => m.colours)?.colours.us ?? null;
   // If Safari reloaded the page mid-match, go straight back to logging.
-  const live = matches.find((m) => m.status === 'live' && now() - (m.createdAt ?? 0) < CONFIG.AUTO_RESUME_MS);
-  if (live) {
-    S.meta = live;
-    S.log = await loadEvents(live.id).catch(() => []);
-    startLive();
-    banner('Match reopened where you left off.');
-    setTimeout(() => { if ($('#banner').textContent.startsWith('Match reopened')) banner(''); }, 4000);
+  const live = latest.find((m) => m.status === 'live' && now() - (m.createdAt ?? 0) < CONFIG.AUTO_RESUME_MS);
+  if (live && await openLive(live.id)) {
+    banner('Match reopened where you left off.', 4000);
     return;
   }
-  showHome();
+  await showHome();
+}
+
+// Open a match to log in: in one tab only, and only once all its events have
+// been read. Otherwise the menu says why (S.blocked) and nothing can be logged.
+async function openLive(id, steal = false) {
+  if (!(await takeLive({ steal, lost: lostLive }))) { S.blocked = { id, why: 'tab' }; return false; }
+  let match = null;
+  try {
+    // Read after taking it: another tab may have logged more.
+    const meta = (await loadMatches()).find((m) => m.id === id);
+    if (meta?.status === 'live') match = { meta, log: await loadEvents(id) };
+  } catch (err) {
+    console.error(err);
+    if (S.kept?.meta.id === id) match = S.kept;
+    else S.blocked = { id, why: 'read' };
+  }
+  if (!match) { releaseLive(); return false; }
+  S.meta = match.meta;
+  S.log = match.log;
+  startLive();
+  return true;
+}
+
+// Another tab took the match over: stop logging here.
+function lostLive() {
+  if (!S.meta) return;
+  S.blocked = { id: S.meta.id, why: 'tab' };
+  closeSheet();
+  showHome().then(() => { S.kept = null; });
 }
 
 // Which offline copy this iPad is running, so it can be checked before a match.
-function showVersion() {
+function showVersion(asked) {
   const foot = $('.side-foot');
   const sw = navigator.serviceWorker;
   const v = `v${CONFIG.APP_VERSION}`;
-  foot.textContent = `${v} · ${sw?.controller ? 'checking offline copy…' : 'not installed for offline yet'}`;
+  let copy = `${v} · ${sw?.controller ? 'checking offline copy…' : 'not installed for offline yet'}`;
+  let advice = '';
+  const draw = () => { foot.textContent = copy + advice; };
+  draw();
+  // Not promised to be kept: Safari may clear matches after some weeks unused.
+  Promise.resolve(asked).then((kept) => { if (!kept) { advice = '. Safari may clear old data: back up matches.'; draw(); } });
   if (!sw?.controller) return;
   // The short code changes with every update, so it shows the iPad has the latest.
   sw.addEventListener('message', (e) => {
-    if (e.data?.version) foot.textContent = `${v} (${e.data.version.replace('v-', '').slice(0, 6)}) · works offline`;
+    if (e.data?.version) { copy = `${v} (${e.data.version.replace('v-', '').slice(0, 6)}) · works offline`; draw(); }
   });
   sw.controller.postMessage('VERSION');
 }
@@ -205,6 +272,13 @@ function showSetup(editing = null) {
     S.picks = {};
     for (const p of editing.lineup ?? []) S.picks[p.playerId] = { role: p.role, number: p.number };
   }
+  const draft = editing ? null : readDraft();
+  if (draft) {
+    $('#fOpp').value = draft.opp ?? '';
+    $('#fVenue').value = draft.venue ?? '';
+    $('#fNotes').value = draft.notes ?? '';
+    if (draft.picks) S.picks = draft.picks;
+  }
   const isOn = (m) => (editing ? !!editing.tracked?.[m.id] : m.default);
   // Always-on stats are one line of text, not greyed-out boxes (saves height on the iPad).
   const always = CONFIG.STAT_MODULES.filter((m) => m.locked).map((m) => m.label.split(' ')[0].toLowerCase());
@@ -233,6 +307,24 @@ function showSetup(editing = null) {
   show('setup');
 }
 
+// A half-filled New match page survives a reload or a trip to the menu, until
+// the match starts. After a few days it is about some other match, so it goes.
+const DRAFT_KEY = 'msp.setupDraft';
+const DRAFT_MS = 3 * 24 * 60 * 60 * 1000;
+function saveDraft() {
+  if ($('#setup').hidden || S.editingSetup) return;
+  const draft = { at: now(), opp: $('#fOpp').value, venue: $('#fVenue').value, notes: $('#fNotes').value, picks: S.squad.length ? S.picks : null };
+  try { localStorage.setItem(DRAFT_KEY, JSON.stringify(draft)); } catch { /* private mode */ }
+}
+function readDraft() {
+  try {
+    const d = JSON.parse(localStorage.getItem(DRAFT_KEY));
+    return d && now() - d.at < DRAFT_MS ? d : null;
+  } catch { return null; }
+}
+function clearDraft() { try { localStorage.removeItem(DRAFT_KEY); } catch { /* private mode */ } }
+$('#setupForm').addEventListener('input', saveDraft);
+
 // Two-colour swatch: main colour top-left, second colour bottom-right.
 function paintSwatch(el, [c1, c2]) {
   el.style.setProperty('--c1', c1);
@@ -257,10 +349,9 @@ function renderTeamPick() {
   const starters = Object.entries(S.picks).filter(([, p]) => p.role === 'start');
   const subs = Object.entries(S.picks).filter(([, p]) => p.role === 'sub').sort((a, b) => a[1].number - b[1].number);
   const bank = squad.filter((p) => !S.picks[p.id]);
-  $('#teamCount').textContent = squad.length
-    ? `${starters.length} of 15 placed, ${subs.length} subs. Drag players onto positions, or tap a player then tap a spot.`
-    : 'No squad list yet. Add your long list with "Edit squad list", or skip this and log by shirt number only.';
-  const chip = (id) => `<span class="pchip ${S.tpSel === id ? 'sel' : ''}" data-drag="${id}">${esc(surnameInitial(byId[id].name))}</span>`;
+  const bankTop = $('.tp-bank .tp-list')?.scrollTop ?? 0;
+  const short = buttonNames(squad.map((p) => p.name));
+  const chip = (id) => `<span class="pchip ${S.tpSel === id ? 'sel' : ''}" data-drag="${esc(id)}">${esc(short.get(byId[id].name))}</span>`;
   const slot = (n) => {
     const who = starters.find(([, p]) => p.number === n);
     return `<div class="tp-slot ${who ? 'full' : ''}" data-drop="slot" data-slot="${n}"><span class="sn">${n}</span>${who ? chip(who[0]) : ''}</div>`;
@@ -268,9 +359,28 @@ function renderTeamPick() {
   $('#teamPick').innerHTML = `
     <div class="tp-field">${FORMATION_ROWS.map((r) => `<div class="tp-row">${r.map(slot).join('')}</div>`).join('')}</div>
     <div class="tp-zone tp-subs" data-drop="sub"><h4>Subs (${subs.length})</h4>
-      <div class="tp-list">${subs.map(([id, p]) => `<span class="tp-sub">${chip(id)}<input type="number" inputmode="numeric" min="1" max="99" class="num" data-num="${id}" value="${p.number ?? ''}" aria-label="Number for ${esc(byId[id].name)}"></span>`).join('') || '<span class="muted small">Drop subs here</span>'}</div></div>
-    <div class="tp-zone tp-bank" data-drop="bank"><h4>Squad (${bank.length})</h4>
+      <div class="tp-list">${subs.map(([id, p]) => `<span class="tp-sub">${chip(id)}<input type="number" inputmode="numeric" min="1" max="99" class="num" data-num="${esc(id)}" value="${p.number ?? ''}" aria-label="Number for ${esc(byId[id].name)}"></span>`).join('') || '<span class="muted small">Drop subs here</span>'}</div></div>
+    <div class="tp-zone tp-bank" data-drop="bank"><h4>Team list (${bank.length} not picked)</h4>
       <div class="tp-list">${bank.map((p) => chip(p.id)).join('') || '<span class="muted small">Everyone is picked</span>'}</div></div>`;
+  $('.tp-bank .tp-list').scrollTop = bankTop;
+  teamCountLine();
+  saveDraft();
+}
+
+// The line over the team: how many are placed, or two players on one number.
+function teamCountLine() {
+  const picked = Object.values(S.picks);
+  const starters = picked.filter((p) => p.role === 'start').length;
+  const clashes = pickClashes(S.picks);
+  for (const el of document.querySelectorAll('#teamPick [data-num]')) {
+    const n = S.picks[el.dataset.num]?.number;
+    el.classList.toggle('clash', clashes.includes(n) || (n != null && !validNumber(n)));
+  }
+  const line = $('#teamCount');
+  line.className = clashes.length ? 'amber' : 'muted';
+  line.textContent = clashes.length ? `Two players have number ${clashes.join(' and ')}. Change one.`
+    : S.squad.length ? `${starters} of 15 placed, ${picked.length - starters} subs. Drag players onto positions, or tap a player then tap a spot.`
+      : 'No team list yet. Add your players with "Edit team list", or skip this and log by shirt number only.';
 }
 
 function dropTarget(el) {
@@ -290,10 +400,20 @@ $('#teamPick').addEventListener('pointerdown', (e) => {
   if (e.target.closest('input')) return;
   const chip = e.target.closest('[data-drag]');
   tpDrag = { id: chip?.dataset.drag ?? null, chip, x: e.clientX, y: e.clientY, moved: false, ghost: null, over: null, start: e.target };
+  // A long team list scrolls: a quick swipe up or down on it moves the list.
+  const list = chip?.closest('.tp-bank .tp-list');
+  if (list && list.scrollHeight > list.clientHeight + 1) Object.assign(tpDrag, { list, listTop: list.scrollTop, at: e.timeStamp });
 });
 document.addEventListener('pointermove', (e) => {
   if (!tpDrag?.id) return;
-  if (!tpDrag.moved && Math.hypot(e.clientX - tpDrag.x, e.clientY - tpDrag.y) < 8) return;
+  if (!tpDrag.moved && !tpDrag.scrolling && Math.hypot(e.clientX - tpDrag.x, e.clientY - tpDrag.y) < 8) return;
+  if (tpDrag.list && !tpDrag.moved) {
+    const dy = e.clientY - tpDrag.y;
+    // Held first, or moved sideways: a drag. Swiped out over the top: also a drag, that's where the pitch is.
+    if (!tpDrag.scrolling && (e.timeStamp - tpDrag.at > 250 || Math.abs(dy) < Math.abs(e.clientX - tpDrag.x))) tpDrag.list = null;
+    else if (e.clientY < tpDrag.list.getBoundingClientRect().top) tpDrag.list = null;
+    else { tpDrag.scrolling = true; tpDrag.list.scrollTop = tpDrag.listTop - dy; e.preventDefault(); return; }
+  }
   if (!tpDrag.moved) {
     tpDrag.moved = true;
     tpDrag.ghost = tpDrag.chip.cloneNode(true);
@@ -313,7 +433,7 @@ function endDrag(e, cancelled) {
   d.ghost?.remove();
   d.over?.classList.remove('over');
   d.chip?.classList.remove('dragging');
-  if (cancelled) return;
+  if (cancelled || (d.scrolling && !d.moved)) return;
   if (d.moved) { place(d.id, dropTarget(document.elementFromPoint(e.clientX, e.clientY))); return; }
   // A tap: pick a player, or put the picked player here.
   const target = dropTarget(d.start);
@@ -325,13 +445,17 @@ function endDrag(e, cancelled) {
 document.addEventListener('pointerup', (e) => endDrag(e, false));
 document.addEventListener('pointercancel', (e) => endDrag(e, true));
 
-const saveSquadNow = () => persist(saveSquad(S.squad));
+// A list we couldn't read must not be written over.
+function saveSquadNow() {
+  if (S.loaded) saveSquad(S.squad); else banner('Storage is not available, so the team list was not saved.');
+}
+const saveListNow = (id) => { if (S.loaded) saveList(id, S.lists[id]); };
 
 // ---------- searchable pick-lists (opposition, venue) ----------
 function rememberInList(id, name) {
   if (!name || isListed(S.lists[id], name)) return;
   S.lists[id] = addToList(S.lists[id], name);
-  persist(saveList(id, S.lists[id]));
+  saveListNow(id);
 }
 
 // Tapping the box shows the whole list with no keyboard (readonly). The
@@ -362,6 +486,7 @@ function addTyped(input) {
   const known = S.lists[input.dataset.list].find((x) => x.toLowerCase() === name.toLowerCase());
   if (!known) rememberInList(input.dataset.list, name);
   input.value = known ?? name;
+  saveDraft();
   closeCombo(input);
   replay(input, 'just');
 }
@@ -390,6 +515,7 @@ for (const input of document.querySelectorAll('[data-list]')) {
     box.dataset.picking = '1';
     opt.classList.add('picked');
     input.value = opt.dataset.pick;
+    saveDraft();
     afterMotion(opt, 160).then(() => { delete box.dataset.picking; closeCombo(input); replay(input, 'just'); });
   });
 }
@@ -403,41 +529,73 @@ function handleSetupClick(b) {
     const id = S.sheet.id;
     if (S.sheet.armed === d.listDel) {
       S.lists[id] = removeFromList(S.lists[id], d.listDel);
-      persist(saveList(id, S.lists[id]));
+      saveListNow(id);
       S.sheet.armed = null;
     } else S.sheet.armed = d.listDel;
     renderSheet();
   } else if (d.close !== undefined && S.sheet?.kind === 'list') closeSheet();
-  else if (d.sqAdd !== undefined) {
-    const added = parseSquadText($('#sqPaste').value);
-    if (!added.length) return true;
-    S.squad = mergeSquad(S.squad, added, newId);
+  else if (d.sqAdd !== undefined) askToAdd($('#sqPaste').value, true);
+  else if (d.sqAddYes !== undefined && S.sheet?.adding) {
+    S.squad = mergeSquad(S.squad, S.sheet.adding, newId);
     saveSquadNow();
-    renderSheet();
-  } else if (d.sqDel) {
-    S.squad = S.squad.filter((p) => p.id !== d.sqDel);
-    delete S.picks[d.sqDel];
-    saveSquadNow();
-    renderSheet();
-  } else if (d.sqExport !== undefined) download('squad_list.csv', squadToCsv(S.squad), 'text/csv');
+    if (S.sheet.typed) S.sheet.text = '';
+    S.sheet.adding = null;
+    redrawSheet();
+  } else if (d.sqAddNo !== undefined && S.sheet) { S.sheet.adding = null; redrawSheet(); }
+  else if (d.sqDel && S.sheet) {
+    // Two taps, like the other lists.
+    if (S.sheet.armed === d.sqDel) {
+      S.squad = S.squad.filter((p) => p.id !== d.sqDel);
+      delete S.picks[d.sqDel];
+      saveSquadNow();
+      S.sheet.armed = null;
+    } else S.sheet.armed = d.sqDel;
+    redrawSheet();
+  } else if (d.sqExport !== undefined) download('team_list.csv', squadToCsv(S.squad), 'text/csv');
   else if (d.close !== undefined && S.sheet?.kind === 'squad') { closeSheet(); renderTeamPick(); if ($('#setup').hidden) refreshMenu(); }
   else return false;
   return true;
+}
+
+// Players read from the box or a file: say how many before saving them.
+function askToAdd(text, typed) {
+  if (S.sheet?.kind !== 'squad') return;
+  const adding = parseSquadText(text);
+  S.sheet.adding = adding.length ? adding : null;
+  S.sheet.typed = typed;
+  S.sheet.msg = adding.length ? '' : typed && !text.trim() ? 'Type or paste at least one name first.' : 'No names found in that.';
+  redrawSheet();
+}
+
+// Redraw the open sheet without its lists jumping back to the top.
+function redrawSheet() {
+  const lists = '.sq-list, .ev-list, .list-edit';
+  const tops = [...$('#sheet').querySelectorAll(lists)].map((el) => el.scrollTop);
+  const own = $('#sheet').scrollTop;
+  renderSheet();
+  $('#sheet').querySelectorAll(lists).forEach((el, i) => { el.scrollTop = tops[i] ?? 0; });
+  $('#sheet').scrollTop = own;
 }
 
 function handleSetupChange(t) {
   if (t.dataset.num) {
     const v = t.value === '' ? null : Number(t.value);
     S.picks[t.dataset.num] = { ...(S.picks[t.dataset.num] ?? { role: 'sub' }), number: v };
+    saveDraft();
+    teamCountLine();
   } else if (t.dataset.sq) {
-    S.squad = S.squad.map((p) => (p.id === t.dataset.sq ? { ...p, [t.dataset.field]: t.dataset.field === 'number' ? (t.value === '' ? null : Number(t.value)) : t.value.trim() } : p));
+    const { sq, field } = t.dataset;
+    const was = S.squad.find((p) => p.id === sq);
+    const v = field === 'number' ? (t.value === '' && !t.validity?.badInput ? null : Number(t.value || NaN)) : t.value.trim().replace(/\s+/g, ' ');
+    const problem = field === 'number' ? (v != null && !validNumber(v) ? 'Numbers go from 1 to 99.' : '') : v ? '' : 'A name can\'t be blank. Use Remove to take a player off the list.';
+    $('#sqMsg').textContent = problem;
+    if (problem) { t.value = was?.[field] ?? ''; return true; }
+    S.squad = S.squad.map((p) => (p.id === sq ? { ...p, [field]: v } : p));
     saveSquadNow();
   } else if (t.id === 'sqFile' && t.files?.[0]) {
-    t.files[0].text().then((text) => {
-      S.squad = mergeSquad(S.squad, parseSquadText(text), newId);
-      saveSquadNow();
-      renderSheet();
-    });
+    const file = t.files[0];
+    t.value = '';
+    file.arrayBuffer().then((buf) => askToAdd(decodeListFile(buf), false)).catch(() => { $('#sqMsg').textContent = 'That file could not be read.'; });
   } else return false;
   return true;
 }
@@ -454,6 +612,15 @@ $('#setupForm').addEventListener('submit', async (e) => {
   const problems = lineupProblems(lineup);
   if (problems.length) { banner(`Fix the team first: ${problems.join('. ')}`); return; }
   if (!$('#fOpp').value.trim()) { banner('Pick the opposition first.'); $('#fOpp').focus(); return; }
+  // A part-filled team is usually a slip. None at all is fine (shirt numbers only).
+  const placed = lineup.filter((p) => p.role === 'start').length;
+  const teamKey = JSON.stringify(S.picks);
+  if (placed > 0 && placed < 15 && S.startAnyway !== teamKey) {
+    S.startAnyway = teamKey;
+    banner(`Only ${placed} of 15 placed. Tap ${$('#setupSubmit').textContent} again to go on.`);
+    return;
+  }
+  S.startAnyway = null;
   banner('');
   const details = {
     lineup,
@@ -473,14 +640,24 @@ $('#setupForm').addEventListener('submit', async (e) => {
   if (S.editingSetup && S.meta && notStarted()) {
     S.meta = { ...S.meta, ...details };
     S.editingSetup = false;
-    saveMeta();
+    saveChange();
     startLive();
     return;
   }
   S.editingSetup = false;
+  if (S.starting) return; // a second tap while the first is still at it
+  S.starting = true;
+  if (!(await takeLive({ lost: lostLive }))) {
+    S.starting = false;
+    banner('A match is open in another tab. Close that tab first.');
+    return;
+  }
   // Starting a new match ends any match still in progress (it stays saved).
-  const open = (await savedMatches()).filter((m) => m.status === 'live');
-  for (const m of open) await saveMatch({ ...m, status: 'closed' }).catch(() => {});
+  // Storage trouble must not hold up a throw-in: what can't be saved now waits in the queue.
+  const open = (isDown() ? waitingMatches() : await savedMatches()).filter((m) => m.status === 'live');
+  for (const m of open) saveMatch({ ...m, status: 'closed' });
+  S.starting = false;
+  clearDraft();
   S.meta = {
     id: newId(),
     lineup,
@@ -500,13 +677,15 @@ $('#setupForm').addEventListener('submit', async (e) => {
     exportedAt: null,
   };
   S.log = [];
-  saveMeta();
+  saveChange();
   startLive();
 });
 
 // ---------- saved matches: import (restore after an iPad reset) ----------
 async function showSavedCount(note = '') {
-  const n = (await loadMatches().catch(() => [])).filter((m) => m.status !== 'live').length;
+  const all = await loadMatches().catch(() => null);
+  if (!all) { $('#savedCount').textContent = note; return; }
+  const n = all.filter((m) => m.status !== 'live').length;
   $('#savedCount').textContent = `${note}${note ? ' ' : ''}Saved on this device: ${n} match${n === 1 ? '' : 'es'}.`;
 }
 
@@ -539,15 +718,21 @@ $('#importFiles').addEventListener('change', async (e) => {
   }
   const found = matchesFromFiles(files);
   problems.push(...found.problems);
-  const have = new Set((await loadMatches().catch(() => [])).map((m) => m.id));
+  let have;
+  try { have = new Map((await loadMatches()).map((m) => [m.id, m])); } catch (err) { banner(`Nothing was imported: ${err.message}`); return; }
   let added = 0;
   let skipped = 0;
+  const fuller = []; // files that hold more than the copy already here
   for (const { meta, events } of found.matches) {
-    if (have.has(meta.id)) { skipped += 1; continue; }
     try {
-      for (const ev of events) await saveEvent(ev);
-      await saveMatch(meta); // last, so a half-done import is retried next time
-      have.add(meta.id);
+      const stored = have.get(meta.id);
+      if (stored) {
+        const here = (await loadEvents(meta.id)).length;
+        if (here < events.length && stored.status !== 'live') fuller.push({ meta, events, here }); else skipped += 1;
+        continue;
+      }
+      await putMatch(meta, events);
+      have.set(meta.id, meta);
       added += 1;
     } catch (err) { problems.push(`v ${meta.opposition}: ${err.message}`); }
   }
@@ -555,39 +740,72 @@ $('#importFiles').addEventListener('change', async (e) => {
   if (skipped) parts.push(`${skipped} already here.`);
   if (added) await showHome();
   showSavedCount(parts.join(' '));
-  banner(problems.length ? `Some files could not be read: ${problems.slice(0, 3).join('; ')}` : '');
+  banner(problems.length ? `Not imported: ${problems.slice(0, 3).join('; ')}${problems.length > 3 ? ` and ${problems.length - 3} more` : ''}` : '');
+  if (fuller.length) openSheet({ kind: 'replace', list: fuller });
 });
+
+// Never replaced without a tap: the copy here may have fixes the file hasn't.
+function replaceHtml(list) {
+  return `<h2>The file has more events</h2>
+    <p class="muted">${list.length === 1 ? 'This match is' : 'These matches are'} already on the iPad, but with fewer events than in the file. Replacing swaps the whole match for the one in the file, so any fixes made here since are lost.</p>
+    <div class="list-edit">${list.map((x, i) => `<div class="le-row"><span><b>v ${esc(x.meta.opposition || '?')}</b> ${esc(niceDate(x.meta.date))} · ${x.here} here, ${x.events.length} in the file</span>${x.done ? '<span class="muted">Replaced</span>' : `<button class="small" data-replace="${i}">Replace</button>`}</div>`).join('')}</div>
+    <div class="row end"><button class="primary" data-close>${list.some((x) => x.done) ? 'Done' : 'Keep what is here'}</button></div>`;
+}
+async function replaceFromFile(i) {
+  const list = S.sheet.list;
+  const x = list[i];
+  try { await putMatch(x.meta, x.events); x.done = true; } catch (err) { banner(`Not replaced: ${err.message}`); }
+  if (S.sheet?.list === list) renderSheet();
+}
 
 // ---------- main menu: home, previous matches, season, players ----------
 async function savedMatches() {
-  const all = await loadMatches().catch(() => []);
+  const all = await loadMatches().catch(() => (S.kept ? [S.kept.meta, ...waitingMatches().filter((m) => m.id !== S.kept.meta.id)] : waitingMatches()));
   return all.sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.createdAt ?? 0) - (a.createdAt ?? 0));
 }
 
 async function showHome() {
+  if (S.fixing) return; // an app update landing while a past match is being fixed
+  saveNotes();
+  if (S.meta) S.kept = { meta: S.meta, log: S.log };
   S.meta = null; S.log = []; S.past = null;
+  releaseLive();
   banner('');
+  if (!S.loaded && !isDown()) { await loadSaved(); return; } // storage is back since the start
   const all = await savedMatches();
   const live = all.find((m) => m.status === 'live');
   const done = all.filter((m) => m.status !== 'live');
   // Never switch version while a match is open (spec). Reloads the page.
-  if (applyUpdateIfSafe(!!live)) return;
+  if (applyUpdateIfSafe(!!live || !allSaved())) return;
   $('#resumeBar').hidden = !live;
   if (live) {
-    const n = activeEvents(await loadEvents(live.id).catch(() => [])).length;
-    $('#resumeText').textContent = `v ${live.opposition || 'Opposition'} · ${niceDate(live.date)} · ${n} event${n === 1 ? '' : 's'} logged`;
-    $('#resumeYes').onclick = async () => { S.meta = live; S.log = await loadEvents(live.id).catch(() => []); startLive(); };
+    let why = S.blocked?.id === live.id ? S.blocked.why : null;
+    let n = 0;
+    try { n = activeEvents(await loadEvents(live.id)).length; } catch { if (S.kept?.meta.id === live.id) n = activeEvents(S.kept.log).length; else why ??= 'read'; }
+    $('#resumeBar b').textContent = { tab: 'This match is open in another tab', read: 'Could not read the match' }[why] ?? 'Match in progress';
+    $('#resumeText').textContent = `v ${live.opposition || 'Opposition'} · ${niceDate(live.date)} · ${why === 'read' ? 'nothing can be logged until it opens' : `${n} event${n === 1 ? '' : 's'} logged`}`;
+    $('#resumeYes').textContent = { tab: 'Use this tab', read: 'Try again' }[why] ?? 'Resume';
+    $('#resumeYes').onclick = async () => { if (!(await openLive(live.id, why === 'tab'))) showHome(); };
   }
+  S.blocked = null; // said once; the next look at the menu checks afresh
   $('#navSquad').textContent = S.squad.length || '';
   $('#newHint').hidden = !live;
   $('#brandSub').textContent = done.length ? `Last match: v ${done[0].opposition || '?'}` : 'Gaelic football';
   const [c1, c2] = S.lastColours ?? CONFIG.TEAM_COLOURS;
   $('#swHome').style.background = `linear-gradient(135deg, ${c1} 50%, ${c2} 50%)`;
   const rows = await matchRows(done);
-  $('#homeLast').innerHTML = homeLastHtml(rows, niceDate);
-  $('#homeMatches').innerHTML = homeMatchesHtml(rows, niceDate);
+  const { years, year } = seasonPick(done);
+  const season = rows.filter((x) => x.r && seasonYear(x.m) === year);
+  $('#homeLast').innerHTML = homeLastHtml(rows, niceDate, season, years, year);
+  $('#notBacked').textContent = backupText(done);
+  $('#notBacked').hidden = !backupText(done);
+  // The match in progress comes first: no season table while there is one.
+  showLayoutName();
+  $('#homeTrend').innerHTML = live ? '' : homeTrendHtml(lastAndEarlier(season.map((x) => ({ meta: x.m, log: x.log }))));
+  $('#homeMatches').innerHTML = isDown() && !rows.length ? '<h3>Previous matches</h3><p class="empty muted">Saved matches can\'t be read right now.</p>' : homeMatchesHtml(rows, niceDate);
   if ($('#home').hidden) replay($('#homeMatches'), 'rise'); // rows ease in when the page opens
   await showSavedCount();
+  if (S.meta) return; // a match was opened meanwhile
   show('home');
 }
 
@@ -598,7 +816,17 @@ async function startNewFromHome() {
   show('setup');
 }
 
-const matchRows = (done) => Promise.all(done.map(async (m) => ({ m, r: matchResult(m, await loadEvents(m.id).catch(() => [])) })));
+// r is null for a match that can't be read (or holds something unknown): one
+// bad match must not take the page down with it.
+const matchRows = (done) => Promise.all(done.map(async (m) => {
+  try { const log = await loadEvents(m.id); return { m, log, r: matchResult(m, log) }; } catch (err) { console.warn(m.id, err); return { m, log: [], r: null }; }
+}));
+
+// The season on show: the one picked, else the newest there is.
+function seasonPick(done) {
+  const years = seasonYears(done);
+  return { years, year: years.includes(S.year) ? S.year : years[0] ?? '' };
+}
 
 // Redraw whichever menu page is open (after a match or the team list changed).
 function refreshMenu() {
@@ -632,9 +860,11 @@ async function showMatches() {
 }
 
 async function openPast(id) {
-  const meta = (await loadMatches().catch(() => [])).find((m) => m.id === id);
+  const all = await savedMatches();
+  const meta = all.find((m) => m.id === id);
   if (!meta) return;
-  S.past = { meta, log: await loadEvents(id).catch(() => []) };
+  const log = await loadEvents(id).catch(() => null);
+  S.past = { meta, log: log ?? [], unread: !log, otherLive: all.some((m) => m.status === 'live') };
   openSheet({ kind: 'past' });
 }
 
@@ -647,22 +877,129 @@ const notesBoxHtml = (notes) => {
 };
 
 function pastSheetHtml() {
+  if (!S.past.unread) try { return pastHtml(); } catch (err) { console.warn(err); }
+  const { meta, unread } = S.past;
+  return `<div class="sheet-head"><button class="back" data-close>‹ Back</button><h2>v ${esc(meta.opposition || '?')}</h2></div>
+    <p class="muted">${esc(niceDate(meta.date, true))}</p>
+    ${unread ? `<p class="warn">Could not read the match.</p><div class="row end"><button data-close>Close</button><button class="primary" data-past="${esc(meta.id)}">Try again</button></div>`
+    : `<p class="warn">This match can't be read: it holds something this version doesn't know. It is left out of the season numbers. Delete it here, then import it again from its .zip.</p>
+    <div class="row end"><button class="danger hold-btn" data-hold-delete>Hold to delete match</button><button data-close>Close</button></div>`}`;
+}
+
+function pastHtml() {
   const { meta, log } = S.past;
   const sum = matchSummary(log, meta.tracked);
   const r = matchResult(meta, log);
   const pick = (kind, title, sub) => `<button class="${S.exportFile?.kind === kind ? 'on' : ''}" data-pick-file="${kind}"><b>${title}</b><small>${sub}</small></button>`;
-  const stat = (label, v) => `<div class="kpi"><small>${label}</small><b>${v}</b></div>`;
+  const cell = (r2) => `${frac(r2)} <small>${pct(r2)}</small>`;
+  const lost = isBackedUp(meta) ? 'Your saved .zip copy is not touched.' : meta.exportedAt ? '<b>It changed after it was last saved to a file, so those changes cannot be brought back.</b>' : '<b>It was never saved to a file, so it cannot be brought back.</b>';
   return `<div class="sheet-head"><button class="back" data-close>‹ Back</button><h2>v ${esc(meta.opposition || '?')} <span class="res ${r.result}">${r.result}</span></h2></div>
     <p class="muted">${esc(niceDate(meta.date, true))} · ${esc(meta.competition || '')}${meta.venue ? ` · ${esc(meta.venue)}` : ''}${meta.imported ? ' · imported' : ''}</p>
-    <div class="kpis">${stat(US, formatScore(r.us))}${stat(esc(meta.opposition || 'Them'), formatScore(r.them))}
-      ${stat('Scores / attacks', `${frac(sum.attacks.conversion)} <small>${pct(sum.attacks.conversion)}</small>`)}
-      ${sum.kickoutsOurs ? stat('Our kickouts kept', `${frac(sum.kickoutsOurs.kept)} <small>${pct(sum.kickoutsOurs.kept)}</small>`) : ''}</div>
+    <table class="stats-table past-line"><tr><th>${US}</th><th>${esc(meta.opposition || 'Them')}</th><th>Scores / attacks</th>${sum.kickoutsOurs ? '<th>Our kickouts kept</th>' : ''}</tr>
+      <tr><td>${formatScore(r.us)}</td><td>${formatScore(r.them)}</td><td>${cell(sum.attacks.conversion)}</td>${sum.kickoutsOurs ? `<td>${cell(sum.kickoutsOurs.kept)}</td>` : ''}</tr></table>
+    <div class="row past-fix"><button data-fix-events>Fix events</button><button data-edit-details>Edit match details</button><button data-reopen ${S.past.otherLive ? 'disabled' : ''}>Reopen match</button>${S.past.otherLive ? '<small class="muted">Another match is in progress. End it before reopening this one.</small>' : ''}</div>
     ${notesBoxHtml(meta.notes)}
-    <h3>Save a file</h3>
-    <div class="export-list">${pick('half', 'Half-time report', 'PDF, 1st half')}${pick('full', 'Full-time report', 'PDF, whole match')}${pick('zip', 'Full match data', '.zip for the laptop and backup')}</div>
+    <h3>Save a file${isBackedUp(meta) ? '' : ' <small class="amber">Not backed up: save the full match data</small>'}</h3>
+    <div class="export-list four">${pick('half', 'Half-time report', 'PDF, 1st half')}${pick('full', 'Full-time report', 'PDF, whole match')}${pick('phone', 'Phone version', 'PDF, tall pages for a phone')}${pick('zip', 'Full match data', '.zip for the laptop and backup')}</div>
     ${saveBoxHtml()}
     <div class="row end"><button class="danger hold-btn" data-hold-delete>Hold to delete match</button><button data-close>Close</button></div>
-    <p class="muted small">Hold Delete for a second. Removes this match and all its events from the iPad. ${meta.exportedAt ? 'Your saved .zip copy is not touched.' : '<b>It was never saved to a file, so it cannot be brought back.</b>'}</p>`;
+    <p class="muted small">Hold Delete for a second. Removes this match and all its events from the iPad. ${lost}</p>`;
+}
+
+// ---------- fixing a finished match ----------
+// The events and edit sheets work on S.meta / S.log, so the finished match is
+// lent to them while S.fixing is on. It keeps its status, the live screen never
+// opens, and render() goes to fixRender() instead.
+function startFix() {
+  saveNotes();
+  S.fixing = true;
+  S.meta = S.past.meta; S.log = S.past.log;
+  S.recent = []; S.undone = null; S.howFor = null;
+  openSheet({ kind: 'events' });
+}
+function endFix() {
+  S.fixing = false;
+  S.meta = null; S.log = [];
+}
+// Something may have changed: keep the past match in step (saveLogged stamps it).
+function fixRender() {
+  if (S.log !== S.past.log) {
+    S.past = { ...S.past, meta: S.meta, log: S.log };
+  }
+  if (S.sheet && $('#sheet').open) renderSheet();
+}
+// Fixing: "Done", "Delete" and "Move spot" stay inside the sheet. True = handled.
+function handleFixClick(d) {
+  const kind = S.sheet?.kind;
+  const id = S.sheet?.id;
+  const toEvents = () => { openSheet({ kind: 'events' }); $('#sheet .ev-list').scrollTop = S.fixTop ?? 0; };
+  if (d.edit) { S.fixTop = $('#sheet .ev-list')?.scrollTop ?? 0; return false; }
+  if (d.move !== undefined && kind === 'edit') openSheet({ kind: 'spot', id });
+  else if (d.delete !== undefined && kind === 'edit') { removeEvent(id); toEvents(); }
+  else if (d.close === undefined) return false;
+  else if (kind === 'spot') openSheet({ kind: 'edit', id });
+  else if (kind === 'edit') toEvents();
+  else { endFix(); openSheet({ kind: 'past' }); }
+  return true;
+}
+// "Move spot" with no live pitch: one in the sheet.
+function drawSpotPitch(ev) {
+  createPitch($('#spotPitch'), { onTap: (p) => { if (S.sheet?.kind !== 'spot') return; patchEvent(ev.id, { x: p.x, y: p.y }); openSheet({ kind: 'edit', id: ev.id }); } })
+    .render({ dir: 'right', mode: ev.type === 'kickout' ? 'kickout' : 'attack', shots: [], kickouts: [], koTeam: ev.team, koZones: {}, pending: ev.x == null ? null : ev });
+}
+
+function detailsSheetHtml() {
+  const m = S.past.meta;
+  const list = (id) => `<datalist id="dl-${id}">${S.lists[id].map((x) => `<option value="${esc(x)}">`).join('')}</datalist>`;
+  return `<div class="sheet-head"><button class="back" data-close>‹ Back</button><h2>Edit match details</h2></div>
+    <p class="amber" id="detMsg"></p>
+    <div class="grid2">
+      <label>Opposition<input id="detOpp" value="${esc(m.opposition)}" list="dl-opposition" autocomplete="off" autocapitalize="words"></label>
+      <label>Date<input id="detDate" type="date" value="${esc(m.date)}"></label>
+      <label>Venue<input id="detVenue" value="${esc(m.venue)}" list="dl-venue" autocomplete="off" autocapitalize="words"></label>
+      <div class="det-comp">Competition<div class="seg sel" data-glide-key="det-comp">${['League', 'Championship', 'Challenge'].map((c) => `<button type="button" class="${c === m.competition ? 'on' : ''}" data-det-comp="${c}">${c}</button>`).join('')}</div></div>
+    </div>${list('opposition')}${list('venue')}
+    <div class="row end"><button data-close>Cancel</button><button class="primary" data-save-details>Save changes</button></div>`;
+}
+function saveDetails() {
+  const r = editDetails(S.past.meta, { opposition: $('#detOpp').value, date: $('#detDate').value, venue: $('#detVenue').value, competition: $('#sheet [data-det-comp].on')?.dataset.detComp }, now());
+  if (r.problem) { $('#detMsg').textContent = r.problem; return; }
+  S.past = { ...S.past, meta: r.meta };
+  saveMatch(r.meta);
+  rememberInList('opposition', r.meta.opposition);
+  rememberInList('venue', r.meta.venue);
+  openSheet({ kind: 'past' });
+}
+
+async function reopenPast(b) {
+  if (!b.dataset.armed) { b.dataset.armed = '1'; b.textContent = 'Tap again to reopen'; return; }
+  const past = S.past;
+  // Checked again now: only one match can be in progress.
+  if ((await savedMatches()).some((m) => m.status === 'live')) { S.past.otherLive = true; renderSheet(); return; }
+  saveNotes();
+  saveMatch(stamped(reopenMatch(S.past.meta, past.log, now())));
+  S.past = null;
+  closeSheet();
+  if (!(await openLive(past.meta.id))) { await showHome(); return; }
+  banner('Match reopened with the clock stopped. End it again when you are done.', 5000);
+}
+
+// Buttons on the past-match sheets. True = handled.
+function handlePastClick(b, d) {
+  if (!S.past) return false;
+  if (S.sheet?.kind === 'past-details') {
+    if (d.close !== undefined) openSheet({ kind: 'past' });
+    else if (d.saveDetails !== undefined) saveDetails();
+    else if (d.detComp) { for (const x of $('#sheet').querySelectorAll('[data-det-comp]')) x.classList.toggle('on', x === b); glide($('#sheet')); }
+    else return false;
+    return true;
+  }
+  if (S.sheet?.kind !== 'past') return false;
+  if (d.fixEvents !== undefined) startFix();
+  else if (d.editDetails !== undefined) openSheet({ kind: 'past-details' });
+  else if (d.reopen !== undefined) reopenPast(b);
+  else return false;
+  return true;
 }
 
 function setComp(comp) {
@@ -672,22 +1009,48 @@ function setComp(comp) {
 
 // Saved matches in the picked competition, with every player's numbers.
 async function loadSeason() {
-  const done = (await savedMatches()).filter((m) => m.status !== 'live' && (!S.comp || m.competition === S.comp));
-  const raw = await Promise.all(done.map(async (meta) => ({ meta, log: await loadEvents(meta.id).catch(() => []) })));
-  const { matches, players } = linkPlayers(raw, S.squad);
-  return { matches, players: players.map((p) => playerProfile(p, matches)) };
+  const all = (await savedMatches()).filter((m) => m.status !== 'live');
+  const { years, year } = seasonPick(all);
+  for (const el of document.querySelectorAll('[data-years]')) el.innerHTML = yearSeg(years, year);
+  const done = all.filter((m) => seasonYear(m) === year && (!S.comp || m.competition === S.comp));
+  const read = await Promise.all(done.map(async (meta) => ({ meta, log: await loadEvents(meta.id).catch(() => null) })));
+  const add = (list) => {
+    const { matches, players } = linkPlayers(list, S.squad);
+    const profiles = players.map((p) => playerProfile(p, matches));
+    return { matches, players: profiles, summary: seasonSummary(matches, new Map(profiles.map((p) => [p.id, p.name]))) };
+  };
+  let raw = read.filter((x) => x.log);
+  let out;
+  // One match that can't be added up is left out, not the whole season.
+  try { out = add(raw); } catch (err) {
+    console.warn(err);
+    raw = raw.filter((x) => { try { add([x]); return true; } catch { return false; } });
+    out = add(raw);
+  }
+  const left = done.length - raw.length;
+  return { ...out, year: years.length > 1 ? year : '', note: left ? `<p class="warn small">${left} match${left === 1 ? '' : 'es'} can't be read and ${left === 1 ? 'is' : 'are'} not counted.</p>` : '' };
 }
 
+const noDay = (iso) => niceDate(iso).replace(/^\w+ /, ''); // "7 Aug"
+
 async function showSeason() {
-  const { matches, players } = await loadSeason();
+  const { matches, players, summary, note } = await loadSeason();
   const names = new Map(players.map((p) => [p.id, p.name]));
-  $('#seasonBody').innerHTML = seasonHtml(seasonSummary(matches, names), players);
+  const view = S.seasonView;
+  $('#seasonTabs').innerHTML = seasonTabs(view);
+  const shooting = view === 'shooting' && matches.length ? seasonShooting(matches, S.seasonShots) : null;
+  $('#seasonBody').innerHTML = note + (!matches.length ? NO_MATCHES
+    : shooting ? shootingHtml(shooting, S.seasonShots, players)
+      : view === 'kickouts' ? kickoutsHtml(seasonKickouts(matches, 'ours'), seasonKickouts(matches, 'theirs'), kickoutsByMatch(matches), noDay)
+        : view === 'turnovers' ? turnoversHtml(seasonTurnovers(matches, names), players)
+          : overviewHtml(summary, lastAndEarlier(matches), players));
+  if (shooting) createPitch($('#seasonPitch'), { onTap: () => {}, half: true }).render({ dir: 'right', mode: 'attack', shots: shooting.shots });
   show('season');
 }
 
 async function showPlayers() {
-  const { players } = await loadSeason();
-  $('#playersBody').innerHTML = playersHtml(players, S.playerGroup);
+  const { players, note } = await loadSeason();
+  $('#playersBody').innerHTML = note + playersHtml(players, S.playerGroup, S.playerSort, S.minShots);
   show('players');
 }
 
@@ -701,14 +1064,15 @@ function openPlayer(id) {
 let playerPitch = null;
 async function showPlayer() {
   const open = S.player;
-  const p = (await loadSeason()).players.find((x) => x.id === open?.id);
+  const { players, year } = await loadSeason();
+  const p = players.find((x) => x.id === open?.id);
   if (!p) { showPlayers(); return; }
   if (S.player !== open) return; // another player was opened meanwhile
   open.view ??= isKeeper(p) ? 'kickouts' : 'all';
   $('#backToPlayers').textContent = open.from === 'season' ? '‹ Season' : '‹ Players';
   $('#playerName').textContent = p.name;
   $('#playerTags').innerHTML = p.listed ? tagButtons(p.id, p.tags) : `<button data-list-player="${esc(p.id)}">Add to team list</button>`;
-  $('#playerBody').innerHTML = `${S.comp ? `<p class="muted small">${esc(S.comp)} only</p>` : ''}${profileHtml(p, open.view, (iso) => niceDate(iso).replace(/^\w+ /, ''))}`;
+  $('#playerBody').innerHTML = `${S.comp || year ? `<p class="muted small only">${esc([year, S.comp].filter(Boolean).join(', '))} only</p>` : ''}${profileHtml(p, open.view, noDay)}`;
   const box = $('#playerPitch');
   if (box) {
     playerPitch = createPitch(box, { onTap: () => {}, half: true });
@@ -737,8 +1101,21 @@ async function addPlayerToList(id) {
 }
 
 // Menu-level clicks (work with no match open).
+const showLayoutName = () => { $('#navLayout').textContent = LAYOUTS[getLayout()].label; };
+
 function handleHomeClick(b) {
   const d = b.dataset;
+  if (handlePastClick(b, d)) return true;
+  if (S.sheet?.kind === 'layout' && d.close !== undefined) { closeSheet(); return true; }
+  if (d.openLayout !== undefined) { openSheet({ kind: 'layout' }); return true; }
+  // Another version of the match screen, from Home or from the help sheet in a match.
+  if (d.layout) {
+    setLayout(d.layout);
+    showLayoutName();
+    renderSheet();
+    if (S.meta && !S.fixing) { S.mode = 'attack'; S.pending = blankPending(); S.autoTab = null; S.subMode = null; render(); }
+    return true;
+  }
   if (b.id === 'goNew') startNewFromHome();
   else if (b.id === 'goHome') showHome();
   else if (b.id === 'goMatches') { scrollTo(0, 0); showMatches(); }
@@ -747,7 +1124,12 @@ function handleHomeClick(b) {
   else if (d.tag) toggleTag(b);
   else if (d.listPlayer) addPlayerToList(d.listPlayer);
   else if (d.profile) openPlayer(d.profile);
-  else if (d.playerGroup) { S.playerGroup = d.playerGroup; showPlayers(); }
+  else if (d.playerGroup) { S.playerGroup = d.playerGroup; S.playerSort = null; showPlayers(); }
+  else if (d.sort) { S.playerSort = { key: d.sort, back: S.playerSort?.key === d.sort && !S.playerSort.back }; showPlayers(); }
+  else if (d.minShots) { S.minShots = Number(d.minShots); showPlayers(); }
+  else if (d.year) { S.year = d.year; refreshMenu(); }
+  else if (d.seasonView) { S.seasonView = d.seasonView; scrollTo(0, 0); showSeason(); }
+  else if (d.seasonShots) { S.seasonShots = d.seasonShots; showSeason(); }
   else if (d.playerMap) { S.player.view = d.playerMap; showPlayer(); }
   else if (b.id === 'goSquad') openSheet({ kind: 'squad' });
   else if (b.id === 'goSeason') showSeason();
@@ -755,6 +1137,8 @@ function handleHomeClick(b) {
   else if (d.past) openPast(d.past);
   else if (d.openFile !== undefined) { if (S.exportFile?.data) openPdf($('#pdfView'), S.exportFile); }
   else if (d.closePdf !== undefined) $('#pdfView').close();
+  else if (S.sheet?.kind === 'replace' && d.replace) replaceFromFile(Number(d.replace));
+  else if (S.sheet?.kind === 'replace' && d.close !== undefined) { closeSheet(); refreshMenu(); }
   else if (S.sheet?.kind === 'past' && d.pickFile) prepareFile(d.pickFile);
   else if (S.sheet?.kind === 'past' && d.saveFile !== undefined) saveFile();
   else if (S.sheet?.kind === 'past' && d.close !== undefined) { closeSheet(); refreshMenu(); }
@@ -780,31 +1164,34 @@ function logEvent(fields, at = null) {
   S.log = appendEvent(S.log, ev);
   S.lastActivity = t;
   S.undone = null;
-  persist(saveEvent(ev));
+  S.needSpot = noSpot(ev) ? { id: ev.id, at: t } : null;
+  // "Next up": open the tab the next event needs. Undo goes back to this one.
+  const tab = getLayout() === 'next' ? nextTab(ev, S.meta.tracked) : null;
+  S.autoTab = tab && tab !== S.mode ? { id: ev.id, from: S.mode } : null;
+  if (S.autoTab) { S.mode = tab; sheetMovedAt = t; } // new buttons under the finger: a double tap must not press one
+  saveLogged(ev);
   S.recent = [...S.recent, { id: ev.id, at: t }].slice(-CONFIG.RECENT_MAX);
   setTimeout(renderRecent, CONFIG.UNDO_WINDOW_MS + 50);
+  if (S.needSpot) setTimeout(renderStrip, CONFIG.SPOT_WINDOW_MS + 50);
   render();
   return ev;
 }
 
 // Logged with the clock stopped: every event gets the same time, so say so.
-let reminderTimer = null;
 function clockReminder() {
-  banner('Start the clock first. Nothing was logged.');
+  banner('Clock stopped. Nothing was logged. Tap Start first.', 4000);
   $('#clockToggle').classList.add('nudge');
-  clearTimeout(reminderTimer);
-  reminderTimer = setTimeout(() => banner(''), 4000);
 }
 
 function patchEvent(id, patch) {
   S.log = updateEvent(S.log, id, patch, now());
-  persist(saveEvent(S.log.find((e) => e.id === id)));
+  saveLogged(byId(id));
   render();
 }
 
 function removeEvent(id) {
   S.log = deleteEvent(S.log, id, now());
-  persist(saveEvent(S.log.find((e) => e.id === id)));
+  saveLogged(byId(id));
   S.recent = S.recent.filter((r) => r.id !== id);
   render();
 }
@@ -814,7 +1201,17 @@ const byId = (id) => S.log.find((e) => e.id === id);
 // Sin bin and sent off right now, from the log and the clock.
 function cardsNow() {
   const c = S.meta.clock;
-  return cardState(S.log, c.half, Clock.elapsedMs(c, now()), c.played, MC());
+  return cardState(S.log, c.half, Clock.elapsedMs(c, now()), c.played, MC(), true);
+}
+
+// Marks one of our players: 'sentoff', 'binned' or ''. Works by squad id when
+// there's a team list, else by shirt number.
+function cardMarker() {
+  const cs = cardsNow().ours;
+  return (n, playerId = null) => {
+    const is = (ev) => (playerId && ev.playerId ? ev.playerId === playerId : ev.player === n);
+    return cs.off.some(is) ? 'sentoff' : cs.binned.some((b) => is(b.ev)) ? 'binned' : '';
+  };
 }
 
 // Strip over the pitch: sin-bin countdowns and red cards, plus 15 v 14 etc.
@@ -843,8 +1240,22 @@ function followHalf() {
   S.filters.half = S.meta?.clock?.half === 2 ? 2 : 'all';
 }
 
+// Nothing half-done in one match may carry into the next one.
+function resetLive() {
+  Object.assign(S, {
+    mode: 'attack', pending: blankPending(), filters: { half: 'all', source: 'all', player: 'all' }, statsMap: 'shots-us',
+    showSubs: false, moving: null, needSpot: null, recent: [], sheet: null, subMode: null, undone: null, howFor: null, binKey: '', autoTab: null,
+  });
+  lastLogTap = { key: '', at: 0 };
+  koRepeatArmed = { team: '', at: 0 };
+  flipArmed = 0;
+  if ($('#sheet').open) $('#sheet').close();
+  placeView(false);
+}
+
 function startLive() {
   banner('');
+  resetLive();
   followHalf();
   if (!pitch) pitch = createPitch($('#pitch'), { onTap });
   S.lastActivity = now();
@@ -855,13 +1266,40 @@ function startLive() {
 function onTap(p) {
   S.lastActivity = now();
   if (S.moving) {
-    patchEvent(S.moving, { x: p.x, y: p.y });
+    const { id, back } = S.moving;
     S.moving = null;
-    banner('');
+    placeEvent(id, p);
+    if (back) openSheet(back);
     return;
   }
+  const ask = spotAsk();
+  if (ask) { S.needSpot = null; placeEvent(ask.id, p); return; }
   S.pending = { ...S.pending, x: p.x, y: p.y };
   render();
+}
+
+// Give a logged event its spot (same wrong-end check as when it's logged).
+function placeEvent(id, p) {
+  const ev = byId(id);
+  if (!ev || ev.deleted) { render(); return; }
+  patchEvent(id, isShot(ev) || ev.type === 'opp_shot' ? fixShotSpot(p, ev.team) : { x: p.x, y: p.y });
+}
+
+// A shot or kickout that should have a spot and hasn't.
+const noSpot = (ev) => missingDetails(ev).includes('spot on pitch');
+
+// The event the next pitch tap belongs to, if one was just logged with no spot.
+// Only for a short while: later the tap is far more likely for the next shot.
+function spotAsk() {
+  const a = S.needSpot;
+  const ev = a && now() - a.at < CONFIG.SPOT_WINDOW_MS ? byId(a.id) : null;
+  return ev && noSpot(ev) && lastActive(S.log)?.id === ev.id ? a : null;
+}
+
+// Any other tap ends "Move spot" and "No spot. Tap the pitch".
+function endSpotJobs() {
+  if (S.moving) { S.moving = null; S.needSpot = null; render(); }
+  else if (S.needSpot) { S.needSpot = null; renderStrip(); }
 }
 
 // Tiny team-colour mark (two-colour dot) to show which team something is about.
@@ -884,34 +1322,75 @@ const them = () => S.meta?.opposition || 'Opposition';
 // Short form for tight spots (tabs, buttons, timeline): long names become
 // initials, e.g. Gerald Griffins -> GG, Newcastle West -> NW.
 function themShort() {
-  const name = them();
-  if (name.length <= CONFIG.SHORT_NAME_MAX) return name;
-  const words = name.split(/[\s/-]+/).map((w) => w.replace(/[^\p{L}]/gu, '')).filter(Boolean);
-  return words.length > 1 ? words.slice(0, 3).map((w) => w[0].toUpperCase()).join('') : name.slice(0, CONFIG.SHORT_NAME_MAX);
+  return shortTeam(them());
 }
 const names = () => ({ us: US, them: them() });
 
 const pct = (r) => (r.pct == null ? '–' : `${r.pct}%`);
 const frac = (r) => `${r.n}/${r.d}`;
 
-function playerChips(selected, attr = 'data-player') {
+// Inside class="...": marks the chosen button for the eye and for VoiceOver.
+const sel = (on) => (on ? 'on" aria-pressed="true' : '" aria-pressed="false');
+
+// Players for an event in the edit sheet: the 15 who were on the pitch when it
+// happened and always the event's own player. Everyone else is behind Subs.
+function editPlayerChips(ev) {
   const lineup = S.meta?.lineup ?? [];
+  const more = S.sheet?.subs;
   if (lineup.length) {
-    const shown = lineup.filter((p) => p.role === 'start' || S.showSubs);
-    const nSubs = lineup.filter((p) => p.role === 'sub').length;
-    const chips = shown.map((p) => `<button class="chip named ${p.role} ${selected === p.number ? 'on' : ''}" ${attr}="${p.number}">${nameTag(p)}</button>`);
-    const more = nSubs ? `<button class="chip more" data-subs>${S.showSubs ? 'Hide subs' : `Subs (${nSubs})`}</button>` : '';
-    return `<div class="chips named">${chips.join('')}${more}</div>`;
+    const on = fieldAt(ev).slots.filter(Boolean);
+    const own = lineupEntry(lineup, ev.player);
+    if (own && !on.includes(own)) on.push(own);
+    const rest = lineup.filter((p) => !on.includes(p));
+    const chip = (p) => `<button class="chip named ${sel(ev.player === p.number)}" data-set-player="${p.number}">${nameTag(p)}</button>`;
+    return `<div class="chips named five">${on.map(chip).join('')}${more ? rest.map(chip).join('') : ''}${rest.length ? `<button class="chip more" data-subs>${more ? 'Hide subs' : `Subs (${rest.length})`}</button>` : ''}${noPlayerChip(ev)}</div>`;
   }
   const { starters, max } = CONFIG.PLAYER_NUMBERS;
-  const upTo = S.showSubs ? max : starters;
-  const chips = [];
-  for (let n = 1; n <= upTo; n++) chips.push(`<button class="chip ${selected === n ? 'on' : ''}" ${attr}="${n}">${n}${cardMarks('ours', n)}</button>`);
-  return `<div class="chips">${chips.join('')}<button class="chip more" data-subs>${S.showSubs ? 'Less' : 'Subs'}</button></div>`;
+  const nums = Array.from({ length: more ? max : starters }, (_, i) => i + 1);
+  if (ev.player != null && !nums.includes(ev.player)) nums.push(ev.player);
+  return `<div class="chips">${nums.map((n) => `<button class="chip ${sel(ev.player === n)}" data-set-player="${n}">${n}${cardMarks('ours', n)}</button>`).join('')}<button class="chip more" data-subs>${more ? 'Less' : 'Subs'}</button>${noPlayerChip(ev)}</div>`;
+}
+
+// Who was on the pitch and on the bench just before an event.
+const fieldAt = (ev) => fieldState(S.meta?.lineup, S.log.filter((e) => isBefore(e, ev)));
+
+// Fix a sub: who came on (from the bench then) and who went off (from the pitch then).
+function subPickers(ev) {
+  const { slots, bench } = fieldAt(ev);
+  const both = (list, id) => { const own = (S.meta.lineup ?? []).find((p) => p.playerId === id); return own && !list.includes(own) ? [...list, own] : list; };
+  const chips = (list, id, attr) => `<div class="chips named five">${both(list, id).map((p) => `<button class="chip named ${sel(p.playerId === id)}" ${attr}="${p.playerId}">${nameTag(p)}</button>`).join('')}</div>`;
+  return `${fieldState(S.meta?.lineup, S.log).misfits.includes(ev.id) ? '<p class="warn">Does not fit the subs before it, so it is not counted. Pick who really came on and off.</p>' : ''}
+    <h3>On</h3>${chips(bench, ev.playerId, 'data-sub-fix-on')}
+    <h3>Off</h3>${chips(slots.filter(Boolean), ev.offPlayerId, 'data-sub-fix-off')}
+    <label class="toggle inline"><input type="checkbox" data-set-blood ${ev.outcome === 'blood' ? 'checked' : ''}><span>Blood sub</span></label>`;
+}
+
+// How far a half has got: the clock now, or how long it really lasted.
+function halfSoFar(half) {
+  const c = S.meta.clock;
+  return half === c.half ? Clock.elapsedMs(c, now()) : (c.played?.[half] ?? Clock.halfLengthMs(half, MC()));
+}
+
+// Minute, half and (kickouts) whose kickout, at the top of the edit sheet.
+function whenRow(ev) {
+  if (ev.type === 'throw_in') return '';
+  const t = S.meta.tracked ?? {};
+  const halves = Array.from({ length: S.meta.clock.half }, (_, i) => i + 1);
+  return `<div class="ev-when"><b>${Clock.matchMinute(ev.timeMs)}'</b><button data-ev-min="-1">−1 min</button><button data-ev-min="1">+1 min</button>
+    ${halves.length > 1 ? `<div class="seg">${halves.map((h) => `<button class="${sel(h === ev.half)}" data-ev-half="${h}">${esc(Clock.halfLabel(h))}</button>`).join('')}</div>` : ''}
+    ${ev.type === 'kickout' && t.kickouts_ours !== false && t.kickouts_theirs !== false ? `<div class="seg">${[['ours', US], ['theirs', esc(themShort())]].map(([k, l]) => `<button class="${sel(k === ev.team)}" data-ev-team="${k}">${l} kickout</button>`).join('')}</div>` : ''}</div>`;
+}
+
+// Two "Murphy S." on the team get more of the first name each.
+let teamNames = { lineup: null, map: new Map() };
+function btnName(name) {
+  const lineup = S.meta?.lineup;
+  if (teamNames.lineup !== lineup) teamNames = { lineup, map: buttonNames((lineup ?? []).map((p) => p.name)) };
+  return teamNames.map.get(name) ?? surnameInitial(name);
 }
 
 const nameTag = (p) => {
-  const nm = surnameInitial(p.name);
+  const nm = btnName(p.name);
   // Long names get a smaller size so they fit beside the number tag.
   return `<small>${p.number}</small><span class="nm${nm.length > 10 ? ' long' : ''}">${esc(nm)}</span>${cardMarks('ours', p.number, p.playerId)}`;
 };
@@ -925,15 +1404,18 @@ function cardMarks(team, number, playerId = null) {
   return cards.length ? `<span class="cmarks" aria-label="${cards.map((c) => c.outcome).join(', ')} card">${cards.map((c) => `<i class="cm ${c.outcome}"></i>`).join('')}</span>` : '';
 }
 
+// Sent off: can't be picked for anything new. (Sin bin: grey, but still
+// tappable, as the clock can be a little out.)
+const offAttr = (mark) => (mark === 'sentoff' ? 'disabled' : '');
+
 // The 15 on the pitch, laid out like the team sheet. Subs are swapped in here.
 function fieldChips(selected) {
   const lineup = S.meta?.lineup ?? [];
   const row = (cells) => `<div class="frow">${cells.join('')}</div>`;
+  const mark = cardMarker();
   if (!lineup.length) {
     // No team picked: plain shirt numbers.
-    const cs = cardsNow().ours;
-    const mark = (n) => (cs.off.some((e) => e.player === n) ? 'sentoff' : cs.binned.some((b) => b.ev.player === n) ? 'binned' : '');
-    const num = (n) => `<button class="chip ${mark(n)} ${selected === n ? 'on' : ''}" data-player="${n}">${n}${cardMarks('ours', n)}</button>`;
+    const num = (n) => `<button class="chip ${mark(n)} ${sel(selected === n)}" data-player="${n}" ${offAttr(mark(n))}>${n}${cardMarks('ours', n)}</button>`;
     let html = `<div class="formation">${FORMATION_ROWS.map((r) => row(r.map(num))).join('')}</div>`;
     if (S.showSubs) {
       const extra = [];
@@ -944,16 +1426,12 @@ function fieldChips(selected) {
   }
   const { slots, bench } = fieldState(lineup, S.log);
   const sm = S.subMode;
-  const cs = cardsNow().ours;
-  const binned = new Set(cs.binned.map((b) => b.ev.playerId));
-  const off = new Set(cs.off.map((ev) => ev.playerId));
-  const mark = (p) => (off.has(p.playerId) ? 'sentoff' : binned.has(p.playerId) ? 'binned' : '');
   const chip = (p) => (p
-    ? `<button class="chip named ${mark(p)} ${!sm && selected === p.number ? 'on' : ''} ${sm?.onId ? 'target' : ''}" data-field-player="${p.number}">${nameTag(p)}</button>`
+    ? `<button class="chip named ${mark(p.number, p.playerId)} ${sm?.onId ? 'target' : ''} ${sel(!sm && selected === p.number)}" data-field-player="${p.number}" ${offAttr(mark(p.number, p.playerId))}>${nameTag(p)}</button>`
     : '<span class="chip empty"></span>');
   const field = `<div class="formation ${sm?.onId ? 'swapping' : ''}">${FORMATION_ROWS.map((r) => row(r.map((i) => chip(slots[i - 1])))).join('')}</div>`;
   if (!sm) return field + `<div class="field-actions"><button class="chip more" data-sub-start>Make a sub (${bench.length} on the bench)</button><button class="chip more" data-card-start>Card</button></div>`;
-  const benchChips = bench.map((p) => `<button class="chip named ${sm.onId === p.playerId ? 'on' : ''}" data-sub-on="${p.playerId}">${nameTag(p)}</button>`).join('');
+  const benchChips = bench.map((p) => `<button class="chip named ${sm.onId === p.playerId ? 'on' : ''}" data-sub-on="${esc(p.playerId)}">${nameTag(p)}</button>`).join('');
   return field + `<div class="sub-panel">
     <p class="hint strong">${sm.onId ? 'Now tap the player coming OFF (above)' : 'Tap the player coming ON'}</p>
     <div class="chips named">${benchChips || '<span class="muted">No one on the bench.</span>'}</div>
@@ -961,12 +1439,26 @@ function fieldChips(selected) {
   </div>`;
 }
 
+// The line above the buttons: what the next pitch tap does.
+function hintLine(ask) {
+  const mv = S.moving && byId(S.moving.id);
+  if (mv) {
+    const l = lastLabel(mv);
+    return `<p class="hint moving"><span>Moving: <b>${esc(`${l.min} ${l.who ? `${l.who} ${l.head}` : `${l.sub}, ${l.head}`}`)}</b></span><button class="link" data-move-cancel>Cancel</button></p>`;
+  }
+  const stopped = Clock.isRunning(S.meta.clock) ? '' : '<b class="amb">Clock stopped</b> ';
+  return `<p class="hint">${stopped}${S.pending.x == null ? ask : 'Spot set ✓ <button class="link" data-clear-spot>clear</button>'}</p>`;
+}
+
+// In a sheet that logs something: say why its buttons are grey.
+const stoppedNote = () => (Clock.isRunning(S.meta.clock) ? '' : '<p><b class="amb">Clock stopped</b> Start it to log this.</p>');
+
 function attackPanel() {
   const o = EVENT_TYPES.attack.outcomes;
   const btn = (k, cls) => `<button class="out ${cls}" data-attack="${k}">${o[k].label}</button>`;
   const p = S.pending;
   return `
-    <p class="hint">${p.x == null ? 'Tap the pitch for the shot spot' : 'Spot set ✓ <button class="link" data-clear-spot>clear</button>'}</p>
+    ${hintLine('Tap the pitch for the shot spot')}
     ${fieldChips(p.player)}
 ${S.subMode ? '' : `    <label class="toggle inline"><input type="checkbox" id="fromFree" ${p.fromFree ? 'checked' : ''}><span>From a free</span></label>
     <div class="outs">${btn('point', 'score')}${btn('two_point', 'score')}${btn('goal', 'score')}</div>
@@ -985,26 +1477,30 @@ function oppShotPanel() {
   const sh = oppShotList(S.log);
   const scored = sh.filter((x) => x.scored).length;
   return `
-    <p class="hint">${p.x == null ? `Tap the pitch where ${esc(themShort())} shot from` : 'Spot set ✓ <button class="link" data-clear-spot>clear</button>'}</p>
+    ${hintLine(`Tap the pitch where ${esc(themShort())} shot from`)}
     <label class="toggle inline"><input type="checkbox" id="fromFree" ${p.fromFree ? 'checked' : ''}><span>From a free</span></label>
-    <div class="outs">${btn('point', 'score')}${btn('two_point', 'score')}${btn('goal', 'score')}</div>
-    <div class="outs">${btn('wide', 'miss')}${btn('short', 'miss')}${btn('blocked', 'miss')}</div>
+    <div class="outs tall">${btn('point', 'score')}${btn('two_point', 'score')}${btn('goal', 'score')}</div>
+    <div class="outs tall">${btn('wide', 'miss')}${btn('short', 'miss')}${btn('blocked', 'miss')}</div>
     <p class="muted small">No player needed. Scores go on ${esc(themShort())}'s score. ${sh.length ? `So far: ${scored} scored from ${sh.length} shots.` : ''}</p>`;
 }
 
-function kickoutButtons(attr = 'data-ko') {
+// ev: the kickout being edited, to mark its result.
+function kickoutButtons(attr = 'data-ko', ev = null) {
+  const contest = ev && outcomeDef('kickout', ev.outcome).contest;
+  const cur = ev && (contest === 'out' ? '0-out' : `${kickoutWeWon(ev) ? 1 : 0}-${contest}`);
+  const btn = (k, cls, label) => `<button class="out ${cls} ${ev ? sel(k === cur) : ''}" ${attr}="${k}">${label}</button>`;
   return `
-    <div class="outs two">
-      <button class="out score" ${attr}="1-clean">${tdot('us')}${US} won clean</button>
-      <button class="out score" ${attr}="1-break">${tdot('us')}${US} won break</button>
-      <button class="out miss" ${attr}="0-clean">${tdot('them')}${esc(themShort())} won clean</button>
-      <button class="out miss" ${attr}="0-break">${tdot('them')}${esc(themShort())} won break</button>
+    <div class="outs two tall">
+      ${btn('1-clean', 'score', `${tdot('us')}${US} won clean`)}
+      ${btn('1-break', 'score', `${tdot('us')}${US} won break`)}
+      ${btn('0-clean', 'miss', `${tdot('them')}${esc(themShort())} won clean`)}
+      ${btn('0-break', 'miss', `${tdot('them')}${esc(themShort())} won break`)}
     </div>
-    <div class="outs one"><button class="out out-play" ${attr}="0-out">✕ Out of play</button></div>`;
+    <div class="outs one tall">${btn('0-out', 'out-play', '✕ Out of play')}</div>`;
 }
 
 function cardColourButtons(selected, attr) {
-  return `<div class="outs three">${Object.entries(EVENT_TYPES.card.outcomes).map(([k, v]) => `<button class="out card-${k} ${selected === k ? 'on' : ''}" ${attr}="${k}">${v.label}</button>`).join('')}</div>`;
+  return `<div class="outs three">${Object.entries(EVENT_TYPES.card.outcomes).map(([k, v]) => `<button class="out card-${k} ${sel(selected === k)}" ${attr}="${k}">${v.label}</button>`).join('')}</div>`;
 }
 
 // Our players on the pitch now (or plain numbers with no team list).
@@ -1012,27 +1508,29 @@ function onFieldChips(selected) {
   const lineup = S.meta?.lineup ?? [];
   if (!lineup.length) return oppNumberChips(selected, 'data-card-player', 'ours');
   const { slots } = fieldState(lineup, S.log);
-  return `<div class="chips named">${slots.filter(Boolean).map((p) => `<button class="chip named ${selected === p.number ? 'on' : ''}" data-card-player="${p.number}">${nameTag(p)}</button>`).join('')}</div>`;
+  const mark = cardMarker();
+  return `<div class="chips named">${slots.filter(Boolean).map((p) => `<button class="chip named ${mark(p.number, p.playerId)} ${sel(selected === p.number)}" data-card-player="${p.number}" ${offAttr(mark(p.number, p.playerId))}>${nameTag(p)}</button>`).join('')}</div>`;
 }
 
 // Shirt-number buttons. The opposition's go 1 to 23 (JJ, 2026-12-09).
 function oppNumberChips(selected, attr, team = 'theirs') {
   const chips = [];
   const max = team === 'theirs' ? CONFIG.OPP_NUMBERS_MAX : CONFIG.PLAYER_NUMBERS.max;
-  for (let n = 1; n <= max; n++) chips.push(`<button class="chip ${selected === n ? 'on' : ''}" ${attr}="${n}">${n}${cardMarks(team, n)}</button>`);
+  const mark = team === 'ours' ? cardMarker() : () => '';
+  for (let n = 1; n <= max; n++) chips.push(`<button class="chip ${mark(n)} ${sel(selected === n)}" ${attr}="${n}" ${offAttr(mark(n))}>${n}${cardMarks(team, n)}</button>`);
   return `<div class="chips">${chips.join('')}</div>`;
 }
 
 function kickoutPanel() {
   return `
-    <p class="hint">${S.pending.x == null ? 'Tap where the kickout landed' : 'Spot set ✓ <button class="link" data-clear-spot>clear</button>'}</p>
+    ${hintLine(getLayout() === 'next' ? `<b>${S.mode === 'ours' ? US : esc(themShort())} kickout:</b> tap where it landed` : 'Tap where the kickout landed')}
     ${kickoutButtons()}
     <p class="muted small">Out of play = lost for the kicker. Free won off the kickout = break, won by that team.</p>`;
 }
 
 function filtersHtml() {
   const f = S.filters;
-  const seg = (key, opts) => `<div class="seg">${opts.map(([v, l]) => `<button data-filter="${key}" data-value="${v}" class="${String(f[key]) === String(v) ? 'on' : ''}">${l}</button>`).join('')}</div>`;
+  const seg = (key, opts) => `<div class="seg">${opts.map(([v, l]) => `<button data-filter="${key}" data-value="${v}" class="${sel(String(f[key]) === String(v))}">${l}</button>`).join('')}</div>`;
   const players = [...new Set(shotList(S.log).map((s) => s.player).filter((p) => p != null))].sort((a, b) => a - b);
   return `
     ${seg('half', [['all', 'Both halves'], [1, '1st'], [2, '2nd']])}
@@ -1042,6 +1540,7 @@ function filtersHtml() {
 
 function render() {
   if (!S.meta) return;
+  if (S.fixing) { fixRender(); return; }
   const m = S.meta;
   $('#editMatch').hidden = !notStarted();
   const sum = matchSummary(S.log, m.tracked);
@@ -1050,6 +1549,7 @@ function render() {
   $('#oppName').textContent = them();
   // Tracking their shots: no badge (JJ, 2026-12-13); the card still opens the shot tab.
   $('#oppScoreBtn .add-score').hidden = !!m.tracked?.opp_shots;
+  $('#oppScoreBtn').setAttribute('aria-label', `${them()} ${formatScore(sum.score.them)}. ${m.tracked?.opp_shots ? 'Log their shot' : 'Add or correct their score'}`);
   $('#usName').textContent = US;
   paintSwatch($('#swUs'), m.colours?.us ?? CONFIG.TEAM_COLOURS);
   paintSwatch($('#swThem'), m.colours?.them ?? CONFIG.OPP_COLOURS);
@@ -1061,9 +1561,10 @@ function render() {
   const [t1, t2] = m.colours?.them ?? CONFIG.OPP_COLOURS;
   Object.entries({ '--us1': u1, '--us2': u2, '--them1': t1, '--them2': t2 }).forEach(([k, v]) => live.style.setProperty(k, v));
   $('#tabs').classList.toggle('four', tabs().length > 3);
-  $('#tabs').innerHTML = tabs().map(([k, l]) => `<button data-mode="${k}" class="${S.mode === k ? 'on' : ''}">${tdot(k === 'theirs' || k === 'oppshot' ? 'them' : 'us')}${l}</button>`).join('');
-  $('#panelBody').innerHTML = (S.mode === 'attack' ? attackPanel() : S.mode === 'oppshot' ? oppShotPanel() : kickoutPanel())
-    + `<button id="undo" class="undo" ${lastActive(S.log) ? '' : 'disabled'}>Undo last</button>`;
+  $('#tabs').innerHTML = tabs().map(([k, l]) => `<button data-mode="${k}" role="tab" aria-selected="${S.mode === k}" class="${S.mode === k ? 'on' : ''}">${tdot(k === 'theirs' || k === 'oppshot' ? 'them' : 'us')}${l}</button>`).join('');
+  $('#panelBody').innerHTML = S.mode === 'attack' ? attackPanel() : S.mode === 'oppshot' ? oppShotPanel() : kickoutPanel();
+  // Clock stopped: grey, but a tap still says why nothing was logged.
+  $('#panelBody').classList.toggle('stopped', !Clock.isRunning(m.clock));
   renderStatsView();
   $('#filters').innerHTML = S.mode === 'attack' || S.mode === 'oppshot' ? filtersHtml() : '';
   const arrow = m.dir === 'right' ? `${US} attack →` : `← ${US} attack`;
@@ -1090,20 +1591,28 @@ function render() {
   glide($('#live'));
 }
 
-// Make the logging panel fit the screen height (no scrolling): shrink the
-// button heights a step at a time. Uses layout sizes only (no zoom), which
-// Safari reports reliably.
+// Make the logging panel fill the screen height with no scrolling: shrink or
+// grow the button heights a step at a time. Uses layout sizes only (no zoom),
+// which Safari reports reliably. Measuring is slow, so each layout is measured
+// once and remembered: logging an event never moves a button.
+const fits = new Map();
 function fitPanel() {
   const p = document.querySelector('.panel');
-  if (!p || $('#live').hidden || matchMedia('(max-width: 900px)').matches) return;
-  let fit = 1;
-  p.style.setProperty('--fit', '1');
-  while (p.scrollHeight > p.clientHeight + 1 && fit > 0.7) {
-    fit = Math.round((fit - 0.05) * 100) / 100;
-    p.style.setProperty('--fit', String(fit));
+  if (!p || $('#live').hidden || !p.clientHeight || matchMedia('(max-width: 900px)').matches) return;
+  const m = S.meta;
+  const key = [innerWidth, innerHeight, p.clientHeight, getLayout(), S.mode, tabs().map(([, l]) => l), S.showSubs, S.subMode ? 'sub' : '', m.lineup?.length, m.tracked?.turnovers].join('|');
+  const set = (f) => p.style.setProperty('--fit', String(f));
+  if (!fits.has(key)) {
+    const over = () => p.scrollHeight > p.clientHeight + 1;
+    let n = 100; // percent
+    set(1);
+    if (over()) while (n > 70 && over()) set((n -= 2) / 100);
+    else { while (n < 125 && !over()) set((n += 2.5) / 100); if (over()) n -= 2.5; }
+    fits.set(key, n / 100);
   }
+  set(fits.get(key));
 }
-addEventListener('resize', () => { if (S.meta) fitPanel(); });
+addEventListener('resize', () => { if (S.meta && !$('#live').hidden) fitPanel(); });
 
 // Shrink any player name that doesn't fit its button (long surnames, narrow
 // bench buttons) instead of cutting it off with "...".
@@ -1129,63 +1638,61 @@ function statsHalves() {
 function renderStatsView() {
   if ($('#statsView').hidden) return;
   const m = S.meta;
-  const halves = statsHalves();
-  const cols = [...halves.map((h) => ({ label: Clock.halfLabel(h).replace(' half', ''), sum: matchSummary(S.log, m.tracked, h) })),
-    { label: 'Total', sum: matchSummary(S.log, m.tracked) }];
+  // In the 1st half there is nothing to compare yet: one column.
+  const only1 = m.clock.half === 1 && !activeEvents(S.log).some((e) => e.half > 1);
+  const cols = only1 ? [{ label: Clock.halfLabel(1), sum: matchSummary(S.log, m.tracked) }]
+    : [...statsHalves().map((h) => ({ label: Clock.halfLabel(h).replace(' half', ''), sum: matchSummary(S.log, m.tracked, h) })),
+      { label: 'Total', sum: matchSummary(S.log, m.tracked) }];
   const cell = (r) => `${frac(r)}<small>${pct(r)}</small>`;
-  const row = (label, fn) => `<tr><th>${label}</th>${cols.map((c) => `<td>${fn(c.sum)}</td>`).join('')}</tr>`;
-  const head = `<tr><th></th>${cols.map((c) => `<th>${c.label}</th>`).join('')}</tr>`;
-  // Headline numbers first, each with a bar: green = went our way, red = didn't.
+  const row = (label, fn) => `<tr><th scope="row">${label}</th>${cols.map((c) => `<td>${fn(c.sum)}</td>`).join('')}</tr>`;
+  const section = (team, title) => `<tr class="sec ${team}"><th colspan="${cols.length + 1}">${title}</th></tr>`;
+  // Headline numbers first, each with a bar.
   const tot = cols.at(-1).sum;
-  const kpi = (label, r) => (r ? `<div class="skpi"><small>${label}</small><b>${pct(r)}</b><span class="sbar"><i style="width:${r.d ? (r.n / r.d) * 100 : 0}%"></i></span><em>${frac(r)}</em></div>` : '');
-  let html = `<div class="stats-score"><span>${US} <b>${formatScore(cols.at(-1).sum.score.us)}</b></span><span>${esc(them())} <b>${formatScore(cols.at(-1).sum.score.them)}</b></span></div>
-    <div class="skpis${tot.attacks.attacks || tot.kickoutsOurs?.kept?.d || tot.kickoutsTheirs?.weWon?.d ? '' : ' none'}">${kpi('Attacks scored', tot.attacks.conversion)}${kpi('Shots scored', tot.shots.all)}${m.tracked.kickouts_ours ? kpi('Our KOs kept', tot.kickoutsOurs.kept) : ''}${m.tracked.kickouts_theirs ? kpi('Their KOs won', tot.kickoutsTheirs.weWon) : ''}</div>
-    <h3>${tdot('us')}${US} attacks</h3><div class="scroll"><table class="stats-table">${head}
+  const kpi = (label, r) => (r ? `<div class="skpi"><small>${label}</small><span><b>${pct(r)}</b><em>${frac(r)}</em></span><span class="sbar"><i style="width:${r.d ? (r.n / r.d) * 100 : 0}%"></i></span></div>` : '');
+  // One table for everything: one row of headings, a named band per part.
+  // The score is in the top bar already.
+  let rows = `${section('us', `${US} attacks`)}
       ${row('Attacks', (s) => s.attacks.attacks)}
       ${row('Scores / attacks', (s) => cell(s.attacks.conversion))}
       ${row('Died without a shot', (s) => s.attacks.noShot)}
       ${row('Shots from play', (s) => cell(s.shots.fromPlay))}
       ${row('Shots from frees', (s) => cell(s.shots.fromFree))}
-      ${row('Wides', (s) => s.attacks.byOutcome.wide)}
-    </table></div>`;
+      ${row('Wides', (s) => s.attacks.byOutcome.wide)}`;
   if (m.tracked.turnovers) {
     const who = (t) => (t.mostLost ? `${esc(playerText(t.mostLost.player))} (${t.mostLost.n})` : '–');
     // How the ball was lost (optional tap): one row, same style as
     // "Clean / break / out", only once some have been tapped. Not tapped = the rest.
     const lostHowRows = tot.turnovers.lostHow.unset === tot.turnovers.lost ? ''
       : row(`Lost: ${Object.values(TURNOVER_LOST_HOW).map((v) => v.short.toLowerCase()).join(' / ')}`, (s) => Object.keys(TURNOVER_LOST_HOW).map((k) => s.turnovers.lostHow[k]).join(' / '));
-    html += `<h3>${tdot('us')}${US} turnovers</h3><div class="scroll"><table class="stats-table">${head}
-      ${row('Won / lost', (s) => `${s.turnovers.won} / ${s.turnovers.lost}`)}
-      ${row('Balance', (s) => (s.turnovers.balance > 0 ? `+${s.turnovers.balance}` : s.turnovers.balance))}
+    rows += `${section('us', `${US} turnovers`)}
+      ${row('Won / lost (balance)', (s) => `${s.turnovers.won} / ${s.turnovers.lost} <small>${s.turnovers.balance > 0 ? '+' : s.turnovers.balance < 0 ? '−' : ''}${Math.abs(s.turnovers.balance)}</small>`)}
       ${row('Lost most', (s) => who(s.turnovers))}
-      ${lostHowRows}
-    </table></div>`;
+      ${lostHowRows}`;
   }
   // Attack chains (how attacks started) are left off the match-day stats
   // screen (JJ 2026-12-18: too busy); they stay on the PDF page.
   if (m.tracked.opp_shots) {
-    html += `<h3>${tdot('them')}${esc(them())} shooting</h3><div class="scroll"><table class="stats-table">${head}
+    rows += `${section('them', `${esc(them())} shooting`)}
       ${row('Scores / shots', (s) => cell(s.oppShots.all))}
       ${row('From play / frees', (s) => `${frac(s.oppShots.fromPlay)} · ${frac(s.oppShots.fromFree)}`)}
-      ${row('Wides / short / blocked', (s) => `${s.oppShots.wides} / ${s.oppShots.short} / ${s.oppShots.blocked}`)}
-    </table></div>`;
+      ${row('Wides / short / blocked', (s) => `${s.oppShots.wides} / ${s.oppShots.short} / ${s.oppShots.blocked}`)}`;
   }
-  const cc = (k) => { const c = cols.at(-1).sum.cards[k]; return [['Y', c.yellow], ['B', c.black], ['R', c.red]].filter(([, n]) => n).map(([l, n]) => `${n}${l}`).join(' ') || 'none'; };
-  if (activeEvents(S.log).some((e) => e.type === 'card')) html += `<p class="muted small">Cards: ${US} ${cc('ours')} · ${esc(them())} ${cc('theirs')}</p>`;
   if (m.tracked.kickouts_ours) {
-    html += `<h3>${tdot('us')}${US} kickouts</h3><div class="scroll"><table class="stats-table">${head}
+    rows += `${section('us', `${US} kickouts`)}
       ${row('Kept', (s) => cell(s.kickoutsOurs.kept))}
-      ${row('Clean / break / out', (s) => `${s.kickoutsOurs.clean} / ${s.kickoutsOurs.break} / ${s.kickoutsOurs.out}`)}
-    </table></div>`;
+      ${row('Clean / break / out', (s) => `${s.kickoutsOurs.clean} / ${s.kickoutsOurs.break} / ${s.kickoutsOurs.out}`)}`;
   }
   if (m.tracked.kickouts_theirs) {
-    html += `<h3>${tdot('them')}${esc(them())} kickouts</h3><div class="scroll"><table class="stats-table">${head}
+    rows += `${section('them', `${esc(them())} kickouts`)}
       ${row(`${US} won`, (s) => cell(s.kickoutsTheirs.weWon))}
-      ${row('Clean / break / out', (s) => `${s.kickoutsTheirs.clean} / ${s.kickoutsTheirs.break} / ${s.kickoutsTheirs.out}`)}
-    </table></div>`;
+      ${row('Clean / break / out', (s) => `${s.kickoutsTheirs.clean} / ${s.kickoutsTheirs.break} / ${s.kickoutsTheirs.out}`)}`;
   }
+  let html = `<div class="skpis${tot.attacks.attacks || tot.kickoutsOurs?.kept?.d || tot.kickoutsTheirs?.weWon?.d ? '' : ' none'}">${kpi('Attacks scored', tot.attacks.conversion)}${kpi('Shots scored', tot.shots.all)}${m.tracked.kickouts_ours ? kpi('Our KOs kept', tot.kickoutsOurs.kept) : ''}${m.tracked.kickouts_theirs ? kpi('Their KOs won', tot.kickoutsTheirs.weWon) : ''}</div>
+    <table class="stats-table one"><tr><th></th>${cols.map((c) => `<th scope="col">${c.label}</th>`).join('')}</tr>${rows}</table>`;
+  const cc = (k) => { const c = tot.cards[k]; return [['Y', c.yellow], ['B', c.black], ['R', c.red]].filter(([, n]) => n).map(([l, n]) => `${n}${l}`).join(' ') || 'none'; };
+  if (activeEvents(S.log).some((e) => e.type === 'card')) html += `<p class="muted note">Cards: ${US} ${cc('ours')} · ${esc(them())} ${cc('theirs')}</p>`;
   const flagged = flagSummary(m.unreliable, (h) => Clock.halfLabel(h).replace(' half', ''));
-  if (flagged) html += `<p class="warn small">⚠ Not confident: ${esc(flagged)}</p>`;
+  if (flagged) html += `<p class="warn note">⚠ Not confident: ${esc(flagged)}</p>`;
   $('#statsTables').innerHTML = html;
 
   // Won / total by zone, from our point of view
@@ -1197,13 +1704,14 @@ function renderStatsView() {
     return `<div class="zone-grid"><h3>${title}</h3><table><tr><th></th>${widths.map((w) => `<th>${w}</th>`).join('')}</tr>
       ${depths.map((d) => `<tr><th>${d}</th>${widths.map((w) => { const z = k.zones[`${d}-${w}`]; return `<td${z.total ? ` style="--won:${Math.round((z.weWon / z.total) * 100)}%" class="zt"` : ''}>${z.total ? `${z.weWon}/${z.total}` : '–'}</td>`; }).join('')}</tr>`).join('')}</table></div>`;
   };
-  $('#statsZones').innerHTML = `<p class="muted small">Kickouts by zone: ${US} won / total</p><div class="zone-grids">${grid(`${tdot('us')}${US} kickouts`, total.kickoutsOurs)}${grid(`${tdot('them')}${esc(them())} kickouts`, total.kickoutsTheirs)}</div>`;
+  $('#statsZones').innerHTML = `<p class="muted note">Kickouts by zone: ${US} won / total</p><div class="zone-grids">${grid(`${tdot('us')}${US} kickouts`, total.kickoutsOurs)}${grid(`${tdot('them')}${esc(them())} kickouts`, total.kickoutsTheirs)}</div>`;
 
   const played = m.clock?.played;
   const tlRows = ['scores', ...(m.tracked.kickouts_ours || m.tracked.kickouts_theirs ? ['kickouts'] : []), ...(m.tracked.turnovers ? ['turnovers'] : [])];
   $('#statsTimeline').innerHTML = timelineSvg(timelineMarks(S.log, played, MC()), timelineHalves(S.log, m.clock.half, played, MC()), { rows: tlRows, names: names() });
   if (!statsPitch) statsPitch = createPitch($('#statsPitch'), { onTap: () => {}, half: true });
   if (!statsKoPitch) statsKoPitch = createPitch($('#statsKoPitch'), { onTap: () => {} });
+  for (const el of document.querySelectorAll('.stats-right svg.pitch')) el.setAttribute('preserveAspectRatio', 'xMidYMin'); // spare height goes below the map
   // One map at a time, flick between them (JJ 2026-12-18): shots MSP / opp,
   // kickouts MSP / opp. Only the ones tracked this match. Default: our shots.
   const maps = [
@@ -1215,18 +1723,16 @@ function renderStatsView() {
   if (!maps.some((x) => x[0] === S.statsMap)) S.statsMap = 'shots-us';
   const map = S.statsMap;
   $('#statsMapHead').innerHTML = maps.length > 1
-    ? `Map <span class="seg small-seg map-seg">${maps.map(([id, label]) => `<button data-stats-map="${id}" class="${id === map ? 'on' : ''}">${label}</button>`).join('')}</span>`
+    ? `Map <span class="seg small-seg map-seg">${maps.map(([id, label]) => `<button data-stats-map="${id}" class="${sel(id === map)}">${label}</button>`).join('')}</span>`
     : 'Shot map';
   const isKo = map.startsWith('ko-');
   $('#statsPitch').hidden = isKo;
   $('#statsKoPitch').hidden = !isKo;
-  // Same box as the shot map, so switching never moves or rescales the column.
-  const vb = $('#statsPitch svg').viewBox.baseVal;
-  $('#statsKoPitch').style.aspectRatio = `${vb.width} / ${vb.height}`;
+  $('#statsZones').hidden = !isKo; // the zone tables go with the kickout maps
   if (isKo) {
     const team = map === 'ko-us' ? 'ours' : 'theirs';
     const k = total[team === 'ours' ? 'kickoutsOurs' : 'kickoutsTheirs'];
-    statsKoPitch.render({ dir: 'right', mode: 'kickout', shots: [], kickouts: activeEvents(S.log).filter((e) => e.type === 'kickout' && e.team === team), koTeam: team, koZones: k?.zones ?? {}, pending: null }); // dots only: zone counts are in the tables below
+    statsKoPitch.render({ dir: 'right', mode: 'kickout', shots: [], kickouts: activeEvents(S.log).filter((e) => e.type === 'kickout' && e.team === team), koTeam: team, koZones: k?.zones ?? {}, pending: null, markSize: 1.5 }); // dots only: zone counts are in the tables below it
   } else {
     // Theirs turned round so their target goal is at the top too.
     const mapShots = map === 'shots-them' ? oppShotList(S.log).map((ev) => mirrored(ev)) : shotList(S.log);
@@ -1239,47 +1745,43 @@ function renderStatsView() {
   document.fonts?.ready?.then(() => fitStats());
 }
 
-// Shrink each stats column just enough to fit the screen (no scrolling).
-// Uses transform: scale and layout heights (offsetHeight), not CSS zoom:
-// Safari measures zoomed elements wrongly, so zoom never kicked in on the iPad.
+// Make the numbers as big as the screen allows, down to 13 px. Only if that is
+// still too tall (extra time) is the column shrunk: transform: scale and layout
+// heights (offsetHeight), not CSS zoom, which Safari on the iPad measures wrongly.
+// The right-hand column needs none of this: its map takes the space that's left.
 function fitStats() {
   const v = $('#statsView');
   if (v.hidden) return;
-  const reset = (col) => { col.style.transform = ''; col.style.width = ''; col.style.marginBottom = ''; col.style.zoom = ''; };
-  if (matchMedia('(max-width: 600px)').matches) { [...v.children].forEach(reset); return; }
+  const col = v.querySelector('.stats-left');
+  Object.assign(col.style, { transform: '', width: '', marginBottom: '' });
+  if (matchMedia('(max-width: 600px)').matches) return;
   const cs = getComputedStyle(v);
   const avail = v.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
-  for (const col of v.children) {
-    reset(col);
-    const cellW = col.offsetWidth;
-    let s = 1;
-    // A narrower scale makes the column wider in layout (so shorter), so refine a few times.
-    for (let i = 0; i < 5; i++) {
-      const h = col.offsetHeight;
-      if (h * s <= avail + 1 && (s === 1 || h * s > avail - 12)) break;
-      s = Math.max(0.55, Math.min(1, (avail / h) * 0.99));
-      col.style.width = `${cellW / s}px`;
-      col.style.transform = `scale(${s})`;
-    }
-    if (s < 1) {
-      col.style.transformOrigin = '0 0';
-      // Give back the layout space the shrink freed, so nothing scrolls into blank space.
-      col.style.marginBottom = `${-col.offsetHeight * (1 - s)}px`;
-    } else reset(col);
-  }
+  let px = 17;
+  const set = () => col.style.setProperty('--st', `${px}px`);
+  set();
+  while (px > 13 && col.offsetHeight > avail) { px -= 0.5; set(); }
+  if (col.offsetHeight <= avail) return;
+  const s = Math.max(0.55, avail / col.offsetHeight);
+  Object.assign(col.style, { transformOrigin: '0 0', transform: `scale(${s})`, marginBottom: `${-col.offsetHeight * (1 - s)}px` });
 }
 addEventListener('resize', () => fitStats());
 
 
-function setView(view) {
-  const stats = view === 'stats';
+function placeView(stats) {
   $('#statsView').hidden = !stats;
   $('#live').classList.toggle('stats-on', stats);
   document.querySelector('.live-main').hidden = stats;
-  replay(stats ? $('#statsView') : document.querySelector('.live-main'), 'view-in');
   $('#viewToggle').textContent = stats ? 'Back to logging' : 'Stats';
   $('#viewToggle').classList.toggle('on', stats);
-  renderStatsView();
+}
+
+function setView(view) {
+  const stats = view === 'stats';
+  endSpotJobs();
+  placeView(stats);
+  replay(stats ? $('#statsView') : document.querySelector('.live-main'), 'view-in');
+  if (stats) renderStatsView(); else render();
 }
 
 // Flick left / right anywhere except on the pitch to switch screens.
@@ -1329,22 +1831,15 @@ function renderClock() {
     $(id).textContent = ms == null ? 'no score yet' : `last score ${Clock.formatDuration(ms)} ago`;
   }
   $('#idleNudge').hidden = !Clock.idleNudgeDue(c, S.lastActivity, now());
-  if (renderSinBin()) render();
 }
-setInterval(() => S.meta && !$('#live').hidden && renderClock(), 500);
+setInterval(() => {
+  if (!S.meta || $('#live').hidden) return;
+  renderClock();
+  if (renderSinBin()) render(); // someone went in the bin or came back
+}, 500);
 // The "still logging?" nudge is only a reminder: it never catches a tap
 // (it sits over the pitch), and any tap on the live screen clears it.
 $('#live').addEventListener('pointerdown', () => { if (!S.meta) return; S.lastActivity = now(); $('#idleNudge').hidden = true; }, { capture: true });
-
-function shortLabel(ev) {
-  const def = outcomeDef(ev.type, ev.outcome);
-  if (ev.type === 'sub') return `${ev.player} for ${ev.offPlayer}`;
-  if (ev.type === 'kickout') return `${ev.team === 'ours' ? US : 'Opp'} KO ${kickoutWeWon(ev) ? '✓' : '✗'}`;
-  if (ev.type === 'opp_score') return `Opp ${def.short}${ev.delta > 0 ? '+' : '−'}`;
-  if (ev.type === 'opp_shot') return `Opp ${def.short}`;
-  if (ev.type === 'card') return `${ev.team === 'ours' ? '' : 'Opp '}${def.short}${ev.player ? ` #${ev.player}` : ''}`;
-  return `${def.short}${ev.player ? ` #${ev.player}` : ''}`;
-}
 
 // ---------- Bottom strip: last event + timeline of this half ----------
 // JJ, 2026-12-09: replaces the floating boxes. The last event stays in a
@@ -1364,22 +1859,30 @@ function stripMark(ev) {
   return null;
 }
 
+// How an event reads in the last-event box: the result first (head), then who
+// and what (sub). who: the player, where there is one.
 function lastLabel(ev) {
   const min = `${Clock.matchMinute(ev.timeMs ?? 0)}'`;
   const def = outcomeDef(ev.type, ev.outcome);
-  if (ev.type === 'attack') {
-    const who = ev.player != null ? (lineupEntry(S.meta?.lineup, ev.player) ? surnameInitial(lineupEntry(S.meta.lineup, ev.player).name) : `#${ev.player}`) : US;
-    return { min, text: `${who} · ${def.label}${howLabel(ev) ? ` (${howLabel(ev).toLowerCase()})` : ''}`, cls: def.score ? 'score' : def.shot ? 'miss' : 'neutral' };
+  const nm = (n) => { const p = lineupEntry(S.meta?.lineup, n); return p ? btnName(p.name) : `#${n}`; };
+  const opp = themShort();
+  const free = ev.fromFree ? ' (free)' : '';
+  if (ev.type === 'attack' || ev.type === 'turnover') {
+    const who = ev.player != null ? nm(ev.player) : ev.noPlayer ? 'No player' : '';
+    const how = howLabel(ev);
+    const good = ev.type === 'turnover' ? ev.outcome === 'won' : def.score;
+    return { min, who, head: `${def.label}${free}`, sub: `${who || US}${how ? `, ${how.toLowerCase()}` : ''}`, cls: good ? 'score' : def.shot || ev.type === 'turnover' ? 'miss' : 'neutral' };
   }
-  if (ev.type === 'kickout') return { min, text: `${ev.team === 'ours' ? US : them()} kickout · ${kickoutWeWon(ev) ? `${US} won` : `${them()} won`}`, cls: kickoutWeWon(ev) ? 'score' : 'miss' };
-  if (ev.type === 'opp_score') return { min, text: `${them()} ${def.label}${ev.delta > 0 ? '' : ' removed'}`, cls: 'neutral' };
-  if (ev.type === 'opp_shot') return { min, text: `${them()} · ${def.label}${ev.fromFree ? ' (free)' : ''}`, cls: 'neutral' };
-  const nm = (n) => { const p = lineupEntry(S.meta?.lineup, n); return p ? surnameInitial(p.name) : `#${n}`; };
-  if (ev.type === 'sub') return { min, text: `${nm(ev.player)} on for ${nm(ev.offPlayer)}${ev.outcome === 'blood' ? ' (blood)' : ''}`, cls: 'neutral' };
-  if (ev.type === 'card') return { min, text: `${def.label}: ${ev.team === 'ours' ? (ev.player != null ? nm(ev.player) : US) : `${them()}${ev.player != null ? ` #${ev.player}` : ''}`}`, cls: 'neutral' };
-  if (ev.type === 'throw_in') return { min, text: ev.outcome === 'won' ? `Throw-in · ${US} won` : `Throw-in · ${them()} won`, cls: ev.outcome === 'won' ? 'score' : 'miss' };
-  if (ev.type === 'turnover') return { min, text: `${ev.player != null ? nm(ev.player) : ev.noPlayer ? 'No player' : US} · ${def.label}${howLabel(ev) ? ` (${howLabel(ev).toLowerCase()})` : ''}`, cls: ev.outcome === 'won' ? 'score' : 'miss' };
-  return { min, text: shortLabel(ev), cls: 'neutral' };
+  if (ev.type === 'kickout') {
+    const { contest } = def;
+    const won = kickoutWeWon(ev);
+    return { min, head: contest === 'out' ? 'Out of play' : `${won ? US : opp} won ${contest}`, sub: `${ev.team === 'ours' ? US : opp} kickout`, cls: won ? 'score' : 'miss' };
+  }
+  if (ev.type === 'opp_shot') return { min, head: `${def.label}${free}`, sub: `${opp} shot`, cls: 'neutral' };
+  if (ev.type === 'opp_score') return { min, head: `${def.label}${ev.delta > 0 ? '' : ' taken off'}`, sub: `${opp} score`, cls: 'neutral' };
+  if (ev.type === 'sub') return { min, head: `${nm(ev.player)} on`, sub: `${nm(ev.offPlayer)} off${ev.outcome === 'blood' ? ' (blood)' : ''}`, cls: 'neutral' };
+  if (ev.type === 'card') return { min, head: def.label, sub: ev.team === 'ours' ? (ev.player != null ? nm(ev.player) : US) : `${opp}${ev.player != null ? ` #${ev.player}` : ''}`, cls: 'neutral' };
+  return { min, head: `${ev.outcome === 'won' ? US : opp} won`, sub: 'Throw-in', cls: ev.outcome === 'won' ? 'score' : 'miss' }; // throw_in
 }
 
 // Optional "how" for a turnover: show the buttons in the strip for a few seconds.
@@ -1391,22 +1894,21 @@ function askHow(id) {
   setTimeout(renderStrip, CONFIG.TO_HOW_WINDOW_MS + 50);
 }
 
-// Edit sheet: "No player" for a turnover nobody is credited/blamed for.
+// Edit sheet: "No player" for a turnover nobody is credited/blamed for. Sits beside Subs.
 function noPlayerChip(ev) {
   if (!howOptions(ev.type, ev.outcome)) return '';
-  return `<div class="chips"><button class="chip ${ev.noPlayer ? 'on' : ''}" data-set-noplayer>No single player</button></div>`;
+  return `<button class="chip none ${sel(ev.noPlayer)}" data-set-noplayer>No single player</button>`;
 }
 
 // "How" buttons in the edit sheet (tap again to clear).
 function howButtons(ev, title) {
   const opts = howOptions(ev.type, ev.outcome);
   if (!opts) return '';
-  return `<h3>${title} <small class="muted">optional</small></h3><div class="outs${Object.keys(opts).length > 3 ? ' four' : ''}">${Object.entries(opts).map(([k, v]) => `<button class="out ${ev.how === k ? 'on' : ''}" data-set-how="${k}">${v.label}</button>`).join('')}</div>`;
+  return `<h3>${title} <small class="muted">optional</small></h3><div class="outs${Object.keys(opts).length > 3 ? ' four' : ''}">${HOW_ORDER.filter((k) => opts[k]).map((k) => `<button class="out ${sel(ev.how === k)}" data-set-how="${k}">${opts[k].label}</button>`).join('')}</div>`;
 }
 
 function renderStrip() {
-  const el = $('#strip');
-  if (!el || !S.meta) return;
+  if (!S.meta) return;
   const c = S.meta.clock;
   const t = now();
   const len = Math.max(Clock.halfLengthMs(c.half, MC()), Clock.elapsedMs(c, t));
@@ -1418,12 +1920,16 @@ function renderStrip() {
   if (undone?.deleted) {
     // Just undone: say what went, with a way to put it back.
     const l = lastLabel(undone);
-    box = `<div class="last undone"><span class="bar"></span><span class="tx"><b>Undone: ${esc(l.min)} ${esc(l.text)}</b><small>Tap Redo to put it back</small></span>
+    box = `<div class="last undone"><span class="bar"></span><span class="tx"><b>Undone: <s>${esc(l.head)}</s></b><small>${esc(l.min)} ${esc(l.sub)}</small></span>
       <button class="un" id="stripRedo">Redo</button></div>`;
   } else if (last) {
     const l = lastLabel(last);
-    const run = fresh ? `<span class="run" style="--dur:${CONFIG.UNDO_WINDOW_MS}ms;--delay:${fresh.at - t}ms"></span>` : '';
-    box = `<div class="last ${l.cls}"><button class="tap" data-recent="${last.id}"><span class="bar"></span><span class="tx"><b>${esc(l.min)} ${esc(l.text)}</b><small>Tap to fix</small></span></button>
+    // Amber where something looks unfinished or wrong. Never blocks anything.
+    const ask = spotAsk();
+    const doubt = ask ? 'No spot. Tap the pitch' : noSpot(last) ? 'No spot' : arcDoubt(last, MC());
+    const line = ask ? { at: ask.at, ms: CONFIG.SPOT_WINDOW_MS } : fresh ? { at: fresh.at, ms: CONFIG.UNDO_WINDOW_MS } : null;
+    const run = line ? `<span class="run" style="--dur:${line.ms}ms;--delay:${line.at - t}ms"></span>` : '';
+    box = `<div class="last ${l.cls}"><button class="tap" data-recent="${last.id}" aria-label="${esc(`Fix: ${l.min} ${l.head}, ${l.sub}${doubt ? `. ${doubt}` : ''}`)}"><span class="bar"></span><span class="tx"><b>${esc(l.head)}</b><small>${doubt ? `<em class="amb">${doubt}</em> ` : ''}${ask ? '' : `${esc(l.min)} ${esc(l.sub)}`}</small></span></button>
       <button class="un" id="stripUndo">Undo</button>${run}</div>`;
   }
   const marks = activeEvents(S.log).filter((ev) => ev.half === c.half).map((ev) => {
@@ -1441,33 +1947,35 @@ function renderStrip() {
   const opts = hw && last?.id === hw.id && !last.how ? howOptions(last.type, last.outcome) : null;
   if (opts && t - hw.at < CONFIG.TO_HOW_WINDOW_MS) {
     const lost = opts !== TURNOVER_HOW;
-    el.innerHTML = `${box}<div class="to-how${lost ? ' lost' : ''}"><span class="q">${lost ? 'How lost?' : 'How?'}<small>optional</small></span>${Object.entries(opts).map(([k, v]) => `<button data-to-how="${k}">${v.label}</button>`).join('')}<span class="run" style="--dur:${CONFIG.TO_HOW_WINDOW_MS}ms;--delay:${hw.at - t}ms"></span></div>`;
+    setStrip(`${box}<div class="to-how${lost ? ' lost' : ''}"><span class="q">${lost ? 'How lost?' : 'How?'}<small>optional</small></span>${HOW_ORDER.filter((k) => opts[k]).map((k) => `<button data-to-how="${k}">${opts[k].label}</button>`).join('')}<span class="run" style="--dur:${CONFIG.TO_HOW_WINDOW_MS}ms;--delay:${hw.at - t}ms"></span></div>`);
     return;
   }
   // Attack chains: who won the throw-in. Only at the start of each half:
   // gone after a tap, after anything else is logged, or after 30 s.
   if (S.meta.tracked?.attack_chains && Clock.isRunning(c) && nowMs < CONFIG.THROW_IN_WINDOW_MS
     && !activeEvents(S.log).some((ev) => ev.half === c.half)) { // gone once anything is logged this half
-    el.innerHTML = `${box}<div class="to-how"><span class="q">Throw-in<small>optional</small></span><button data-throw-in="won">${esc(US)} won</button><button class="them" data-throw-in="lost">${esc(themShort())} won</button><span></span><span class="run" style="--dur:${CONFIG.THROW_IN_WINDOW_MS}ms;--delay:${-nowMs}ms"></span></div>`;
+    setStrip(`${box}<div class="to-how"><span class="q">Throw-in<small>optional</small></span><button data-throw-in="won">${esc(US)} won</button><button class="them" data-throw-in="lost">${esc(themShort())} won</button><span></span><span class="run" style="--dur:${CONFIG.THROW_IN_WINDOW_MS}ms;--delay:${-nowMs}ms"></span></div>`);
     clearTimeout(renderStrip.ti);
     renderStrip.ti = setTimeout(renderStrip, CONFIG.THROW_IN_WINDOW_MS - nowMs + 50);
     return;
   }
-  el.innerHTML = `${box}<div class="tl"><span class="lab us">${esc(US)}</span><span class="lab them">${esc(themShort())}</span>
-    <div class="track"><span class="played" style="width:${X(nowMs)}"></span><span class="axis"></span>${ticks.join('')}${marks}<span class="now" style="left:${X(nowMs)}"></span></div></div>`;
+  setStrip(`${box}<div class="tl"><span class="lab us">${esc(US)}</span><span class="lab them">${esc(themShort())}</span>
+    <div class="track"><span class="played" style="width:${X(nowMs)}"></span><span class="axis"></span>${ticks.join('')}${marks}<span class="now" style="left:${X(nowMs)}"></span></div></div>`);
 }
-setInterval(() => { if (!$('#live').hidden) renderStrip(); }, 5000);
+function setStrip(html) {
+  $('#strip').innerHTML = html;
+  // Long names: smaller rather than cut off.
+  for (const el of document.querySelectorAll('#strip .tx b, #strip .tx small')) {
+    let size = parseFloat(getComputedStyle(el).fontSize);
+    while (el.scrollWidth > el.clientWidth && size > 11) el.style.fontSize = `${size -= 0.5}px`;
+  }
+}
+// Not while a finger is on it: redrawing a button mid-tap loses the tap.
+setInterval(() => { if (S.meta && !$('#live').hidden && !$('#strip').matches(':active')) renderStrip(); }, 5000);
 
 function renderRecent() {
   const t = now();
   S.recent = S.recent.filter((r) => t - r.at < CONFIG.UNDO_WINDOW_MS && byId(r.id) && !byId(r.id).deleted);
-  $('#recent').innerHTML = S.recent.map((r) => {
-    const ev = byId(r.id);
-    const cls = ev.type === 'turnover' ? (ev.outcome === 'won' ? 'score' : 'miss') : ev.type === 'attack' ? (outcomeDef('attack', ev.outcome).score ? 'score' : isShot(ev) ? 'miss' : 'neutral') : ev.type === 'kickout' ? (kickoutWeWon(ev) ? 'score' : 'miss') : 'neutral';
-    return `<button class="squircle ${cls}" data-recent="${r.id}" style="--dur:${CONFIG.UNDO_WINDOW_MS}ms;--delay:${r.at - t}ms">
-      <svg viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="16" pathLength="100"></circle></svg>
-      <span>${esc(shortLabel(ev))}</span><small>tap to fix</small></button>`;
-  }).join('');
   renderStrip();
 }
 
@@ -1479,6 +1987,8 @@ function openSheet(sheet) {
   // save happens straight away on the tap (iPads refuse a save that comes late).
   if (sheet.kind === 'export' || sheet.kind === 'half' || sheet.kind === 'past') { loadJsPdf().catch(() => {}); loadCrest(); checkNet(); }
   renderSheet();
+  if (sheet.scroll) { const l = $('#sheet .ev-list'); if (l) l.scrollTop = sheet.scroll; }
+  sheetMovedAt = now();
   const d = $('#sheet');
   if (d.classList.contains('leaving')) { d.classList.remove('leaving'); clearTimeout(closeSheet.t); }
   if (!d.open) { d.showModal(); glide(d); }
@@ -1488,6 +1998,7 @@ function closeSheet() {
   S.sheet = null;
   const d = $('#sheet');
   if (!d.open) return;
+  sheetMovedAt = now();
   if (document.body.classList.contains('live-on') || matchMedia('(prefers-reduced-motion: reduce)').matches) { d.close(); return; }
   d.classList.add('leaving');
   const done = () => { clearTimeout(closeSheet.t); d.removeEventListener('animationend', onEnd); if (!d.classList.contains('leaving')) return; d.classList.remove('leaving'); if (!S.sheet) d.close(); };
@@ -1497,8 +2008,9 @@ function closeSheet() {
   closeSheet.t = setTimeout(done, 250); // backup if the animation never reports back
 }
 
-function eventLine(ev, nums) {
+function eventLine(ev, nums, misfits = []) {
   const miss = missingDetails(ev, S.meta.tracked);
+  const warn = [miss.length ? `missing ${miss.join(', ')}` : '', misfits.includes(ev.id) ? 'does not fit the other subs' : ''].filter(Boolean).join(', ');
   const parts = [`${Clock.halfLabel(ev.half).replace(' half', '')} ${Clock.matchMinute(ev.timeMs)}'`, describe(ev, names())];
   if (ev.type === 'sub') parts.push(`${playerText(ev.player)} on, ${playerText(ev.offPlayer)} off`);
   else if (ev.player) parts.push(playerText(ev.player));
@@ -1507,7 +2019,7 @@ function eventLine(ev, nums) {
     const st = attackStarts(S.log).get(ev.id); // ~100 events: cheap enough per row
     if (st) parts.push(st === 'unknown' ? 'start not logged' : `from ${CHAIN_STARTS.find((c) => c.id === st).label.toLowerCase()}`);
   }
-  return `<button class="ev-row" data-edit="${ev.id}"><span>${esc(parts.join(' · '))}</span>${miss.length ? `<em class="warn">missing ${esc(miss.join(', '))}</em>` : ''}</button>`;
+  return `<button class="ev-row" data-edit="${ev.id}"><span>${esc(parts.join(' · '))}</span>${warn ? `<em class="warn">${esc(warn)}</em>` : ''}</button>`;
 }
 
 // "Not confident" toggles: one row per stat, one button per half.
@@ -1522,6 +2034,7 @@ function flagsHtml(halves) {
 
 function renderSheet() {
   renderSheetBody();
+  $('#sheet').setAttribute('aria-label', $('#sheet h2')?.textContent ?? '');
   fitNames($('#sheet'));
   glide($('#sheet'));
 }
@@ -1535,28 +2048,31 @@ function renderSheetBody() {
     const o = EVENT_TYPES[ev.type].outcomes;
     let body = '';
     if (ev.type === 'attack') {
-      body = `<div class="outs wrap">${Object.entries(o).map(([k, v]) => `<button class="out ${ev.outcome === k ? 'on' : ''}" data-set-outcome="${k}">${v.label}</button>`).join('')}</div>
+      body = `<div class="outs wrap">${Object.entries(o).map(([k, v]) => `<button class="out ${sel(ev.outcome === k)}" data-set-outcome="${k}">${v.label}</button>`).join('')}</div>
         ${ev.outcome === 'turnover' ? howButtons(ev, 'How was it lost?') : ''}
-        <h3>Player</h3>${playerChips(ev.player, 'data-set-player')}${noPlayerChip(ev)}
-        <label class="toggle inline"><input type="checkbox" data-set-free ${ev.fromFree ? 'checked' : ''}><span>From a free</span></label>`;
+        <h3>Player</h3>${editPlayerChips(ev)}
+        ${isShot(ev) ? `<label class="toggle inline"><input type="checkbox" data-set-free ${ev.fromFree ? 'checked' : ''}><span>From a free</span></label>` : ''}`;
     } else if (ev.type === 'opp_shot') {
-      body = `<div class="outs wrap">${Object.entries(o).map(([k, v]) => `<button class="out ${ev.outcome === k ? 'on' : ''}" data-set-opp-shot="${k}">${v.label}</button>`).join('')}</div>
+      body = `<div class="outs wrap">${Object.entries(o).map(([k, v]) => `<button class="out ${sel(ev.outcome === k)}" data-set-opp-shot="${k}">${v.label}</button>`).join('')}</div>
         <label class="toggle inline"><input type="checkbox" data-set-free ${ev.fromFree ? 'checked' : ''}><span>From a free</span></label>`;
     } else if (ev.type === 'kickout') {
-      body = kickoutButtons('data-set-ko');
+      body = kickoutButtons('data-set-ko', ev);
+    } else if (ev.type === 'sub') {
+      body = subPickers(ev);
     } else if (ev.type === 'turnover') {
-      body = `<div class="outs two">${Object.entries(o).map(([k, v]) => `<button class="out ${ev.outcome === k ? 'on' : ''}" data-set-to="${k}">${v.label}</button>`).join('')}</div>
+      body = `<div class="outs two">${Object.entries(o).map(([k, v]) => `<button class="out ${sel(ev.outcome === k)}" data-set-to="${k}">${v.label}</button>`).join('')}</div>
         ${howButtons(ev, ev.outcome === 'won' ? 'How was it won?' : 'How was it lost?')}
-        <h3>Player</h3>${playerChips(ev.player, 'data-set-player')}${noPlayerChip(ev)}`;
+        <h3>Player</h3>${editPlayerChips(ev)}`;
     } else if (ev.type === 'throw_in') {
       body = `<div class="outs two"><button class="out ${ev.outcome === 'won' ? 'on' : ''}" data-set-throw="won">${esc(US)} won</button><button class="out ${ev.outcome === 'lost' ? 'on' : ''}" data-set-throw="lost">${esc(them())} won</button></div>`;
     } else if (ev.type === 'card') {
       body = `${cardColourButtons(ev.outcome, 'data-set-card')}
-        <h3>Player</h3>${ev.team === 'ours' ? playerChips(ev.player, 'data-set-player') : oppNumberChips(ev.player, 'data-set-player')}`;
+        <h3>Player</h3>${ev.team === 'ours' ? editPlayerChips(ev) : oppNumberChips(ev.player, 'data-set-player')}`;
     }
     const canMove = ev.type === 'attack' || ev.type === 'kickout' || ev.type === 'opp_shot';
     d.innerHTML = `<h2>${esc(describe(ev, names()))}</h2>
-      <p class="muted">${esc(Clock.halfLabel(ev.half))}, ${Clock.matchMinute(ev.timeMs)} min${nums.get(ev.id) ? ` · attack ${nums.get(ev.id)}` : ''}${ev.x == null && canMove ? ' · no spot yet' : ''}</p>
+      <p class="muted">${esc(Clock.halfLabel(ev.half))}${nums.get(ev.id) ? ` · attack ${nums.get(ev.id)}` : ''}${ev.x == null && canMove ? ' · no spot yet' : ''}</p>
+      ${whenRow(ev)}
       ${body}
       <div class="row end">
         ${canMove ? '<button data-move>Move spot</button>' : ''}
@@ -1565,63 +2081,73 @@ function renderSheetBody() {
       </div>`;
   } else if (sh.kind === 'events') {
     const evs = sortEvents(activeEvents(S.log)).reverse();
-    d.innerHTML = `<h2>Events (${evs.length})</h2><p class="muted">Tap any event to fix or delete it.</p>
-      <div class="ev-list">${evs.map((ev) => eventLine(ev, nums)).join('') || '<p class="muted">Nothing logged yet.</p>'}</div>
+    const { misfits } = fieldState(S.meta.lineup, S.log);
+    d.innerHTML = `${S.fixing ? `<div class="sheet-head"><button class="back" data-close>‹ Back</button><h2>v ${esc(them())}: events (${evs.length})</h2></div>` : `<h2>Events (${evs.length})</h2>`}<p class="muted">Tap any event to fix or delete it.${S.fixing ? ' Changes are saved as you make them.' : ''}</p>
+      <div class="ev-list">${evs.map((ev) => eventLine(ev, nums, misfits)).join('') || '<p class="muted">Nothing logged yet.</p>'}</div>
       <div class="row end"><button class="primary" data-close>Close</button></div>`;
   } else if (sh.kind === 'half') {
     const c = S.meta.clock;
-    const gaps = sortEvents(activeEvents(S.log)).filter((ev) => ev.half === c.half && missingDetails(ev, S.meta.tracked).length);
+    const { misfits } = fieldState(S.meta.lineup, S.log);
+    const gaps = sortEvents(activeEvents(S.log)).filter((ev) => misfits.includes(ev.id) || (ev.half === c.half && missingDetails(ev, S.meta.tracked).length));
     // Forgot to pause at the whistle? The half's length feeds sin-bin times and reports.
     const ran = Clock.elapsedMs(c, now());
     const long = ran > Clock.halfLengthMs(c.half, MC()) + 8 * 60000;
     d.innerHTML = `<h2>End of ${esc(Clock.halfLabel(c.half))}</h2>
       ${long ? `<p class="warn">The clock says this half ran ${Clock.formatDuration(ran)}. If it was left running after the whistle, Cancel, then tap the clock time to set it right first.</p>` : ''}
-      ${gaps.length ? `<p>${gaps.length} event${gaps.length > 1 ? 's are' : ' is'} missing details. Tap to fill in, or carry on.</p><div class="ev-list gaps">${gaps.map((ev) => eventLine(ev, nums)).join('')}</div>` : '<p>No missing details. ✓</p>'}
+      ${gaps.length ? `<p>${gaps.length} event${gaps.length > 1 ? 's' : ''} to check. Tap to fix, or carry on.</p><div class="ev-list gaps">${gaps.map((ev) => eventLine(ev, nums, misfits)).join('')}</div>` : '<p>No missing details. ✓</p>'}
       ${c.half === 1 ? `<div class="export-list"><button class="${S.exportFile?.kind === 'half' ? 'on' : ''}" data-pick-file="half"><b>Half-time report</b><small>PDF for the manager</small></button></div>${S.exportFile ? saveBoxHtml() : ''}` : ''}
       ${flagsHtml([c.half])}
-      <label class="toggle inline"><input type="checkbox" id="flipNext" checked><span>Flip ends for the next half</span></label>
+      <label class="toggle inline"><input type="checkbox" id="flipNext" ${sh.noFlip ? '' : 'checked'}><span>Flip ends for the next half</span></label>
       <div class="row end"><button data-close>Cancel</button>${c.half >= 2 ? '<button class="danger" data-end-match>End match (full time)</button>' : ''}${c.half < Clock.HALVES.length ? `<button class="primary" data-confirm-half>Go to ${esc(Clock.halfLabel(c.half + 1))}</button>` : ''}</div>`;
   } else if (sh.kind === 'card') {
     const ready = sh.colour && (sh.team === 'theirs' || sh.player != null);
-    d.innerHTML = `<h2>Card</h2>
-      <div class="seg"><button data-card-team="ours" class="${sh.team === 'ours' ? 'on' : ''}">${tdot('us')}${US}</button><button data-card-team="theirs" class="${sh.team === 'theirs' ? 'on' : ''}">${tdot('them')}${esc(themShort())}</button></div>
+    d.innerHTML = `<h2>Card</h2>${stoppedNote()}
+      <div class="seg"><button data-card-team="ours" class="${sel(sh.team === 'ours')}">${tdot('us')}${US}</button><button data-card-team="theirs" class="${sel(sh.team === 'theirs')}">${tdot('them')}${esc(themShort())}</button></div>
       ${cardColourButtons(sh.colour, 'data-card-colour')}
       <h3>${sh.team === 'ours' ? 'Who?' : 'Who? (optional)'}</h3>
       ${sh.team === 'ours' ? onFieldChips(sh.player) : oppNumberChips(sh.player, 'data-card-player')}
       <p class="muted small">Black = ${CONFIG.SIN_BIN_MIN} min sin bin. Red = off for the rest of the match. A 2nd yellow: log a red.</p>
-      <div class="row end"><button data-close>Cancel</button><button class="primary" data-card-log ${ready ? '' : 'disabled'}>Log card</button></div>`;
+      <div class="row end"><button data-close>Cancel</button><button class="primary" data-card-log ${ready && Clock.isRunning(S.meta.clock) ? '' : 'disabled'}>Log card</button></div>`;
   } else if (sh.kind === 'opp') {
-    d.innerHTML = `<h2>${esc(them())} scored</h2>
-      <div class="outs opp-big">
+    d.innerHTML = `<h2>${esc(them())} scored</h2>${stoppedNote()}
+      <div class="outs opp-big${Clock.isRunning(S.meta.clock) ? '' : ' stopped'}">
         <button class="out score" data-opp="point" data-delta="1">Point</button>
         <button class="out score" data-opp="two_point" data-delta="1">2-pointer</button>
         <button class="out score" data-opp="goal" data-delta="1">Goal</button>
       </div>
       <h3>Correct a mistake</h3>
-      <div class="row"><button data-opp="point" data-delta="-1">Take off 1 point</button><button data-opp="goal" data-delta="-1">Take off a goal</button></div>
+      <div class="row"><button data-opp="point" data-delta="-1">Take off 1 point</button><button data-opp="two_point" data-delta="-1">Take off a 2-pointer</button><button data-opp="goal" data-delta="-1">Take off a goal</button></div>
       <div class="row end"><button data-close>Cancel</button></div>`;
   } else if (sh.kind === 'squad') {
     const rows = sortSquad(S.squad).map((p) => `<div class="sq-row">
-      <input type="number" inputmode="numeric" data-sq="${p.id}" data-field="number" value="${p.number ?? ''}" placeholder="No." aria-label="Usual number">
-      <input data-sq="${p.id}" data-field="name" value="${esc(p.name)}" aria-label="Name">
+      <input type="number" inputmode="numeric" data-sq="${esc(p.id)}" data-field="number" value="${p.number ?? ''}" placeholder="No." aria-label="Usual number">
+      <input data-sq="${esc(p.id)}" data-field="name" value="${esc(p.name)}" aria-label="Name">
       ${tagButtons(p.id, positionTags(p.position))}
-      <button class="danger" data-sq-del="${p.id}" aria-label="Remove ${esc(p.name)}">✕</button></div>`).join('');
-    d.innerHTML = `<h2>Squad list (${S.squad.length})</h2>
-      <p class="muted">Everyone who could play. Usual number is optional. Tap GK, DEF, MID or FOR for where they play (more than one is fine). You pick who's there on the day on the setup screen.</p>
+      <button class="small ${sh.armed === p.id ? 'danger' : ''}" data-sq-del="${esc(p.id)}" aria-label="Remove ${esc(p.name)}">${sh.armed === p.id ? 'Tap again' : 'Remove'}</button></div>`).join('');
+    const known = new Set(S.squad.map((p) => p.name.toLowerCase()));
+    const fresh = (sh.adding ?? []).filter((p) => !known.has(p.name.toLowerCase()));
+    const old = (sh.adding?.length ?? 0) - fresh.length;
+    const s = (n) => `${n} player${n === 1 ? '' : 's'}`;
+    const ask = sh.adding ? `<div class="sq-ask"><p><b>${fresh.length ? `Add ${s(fresh.length)}?` : `Update ${s(old)} already on the list?`}</b>${fresh.length && old ? ` ${old} more ${old === 1 ? 'is' : 'are'} already on the list and will be updated.` : ''}<br>
+        <span class="muted small">${esc(sh.adding.slice(0, 4).map((p) => [p.number, p.name, p.position].filter(Boolean).join(' ')).join(', '))}${sh.adding.length > 4 ? '…' : ''}</span></p>
+        <button data-sq-add-no>Cancel</button><button class="primary" data-sq-add-yes>${fresh.length ? `Add ${s(fresh.length)}` : `Update ${s(old)}`}</button></div>` : '';
+    d.innerHTML = `<div class="sheet-head"><h2>Team list (${S.squad.length})</h2><button class="primary push-right" data-close>Done</button></div>
+      <p class="muted small">Everyone who could play. Usual number is optional. Tap GK, DEF, MID or FOR for where they play (more than one is fine). You pick the match-day team when you set up a match.</p>
+      <p id="sqMsg" class="amber" role="status">${esc(sh.msg ?? '')}</p>
       <div class="sq-list">${rows || '<p class="muted">No players yet.</p>'}</div>
-      <h3>Add players</h3>
+      ${ask || `<h3>Add players</h3>
       <p class="muted small">One per line, like <b>14, Sean Murphy, MID FOR</b> (number and position optional). You can paste columns straight from Excel.</p>
-      <textarea id="sqPaste" rows="4" placeholder="14, Sean Murphy, MID FOR"></textarea>
+      <textarea id="sqPaste" rows="2" placeholder="14, Sean Murphy, MID FOR" aria-label="Players to add">${esc(sh.text ?? '')}</textarea>
       <div class="row">
         <button class="primary" data-sq-add>Add to list</button>
         <label class="filebtn">Import file<input type="file" id="sqFile" accept=".csv,.txt,text/csv,text/plain" hidden></label>
         <button data-sq-export>Export list</button>
-      </div>
-      <div class="row end"><button class="primary" data-close>Done</button></div>`;
+      </div>`}`;
   } else if (sh.kind === 'scorer') {
     const ev = byId(sh.id);
     const lineup = S.meta?.lineup ?? [];
-    const chip = (n, p) => `<button class="chip ${p ? 'named' : ''}" data-scorer="${n}">${p ? nameTag(p) : `${n}${cardMarks('ours', n)}`}</button>`;
+    const mark = cardMarker();
+    const chip = (n, p) => `<button class="chip ${p ? 'named' : ''} ${mark(n, p?.playerId)}" data-scorer="${n}" ${offAttr(mark(n, p?.playerId))}>${p ? nameTag(p) : `${n}${cardMarks('ours', n)}`}</button>`;
     const slots = lineup.length ? fieldState(lineup, S.log).slots : null;
     const rows = FORMATION_ROWS.map((r) => `<div class="frow">${r.map((i) => (slots ? (slots[i - 1] ? chip(slots[i - 1].number, slots[i - 1]) : '<span class="chip empty"></span>') : chip(i))).join('')}</div>`).join('');
     const def = outcomeDef(ev.type, ev.outcome);
@@ -1645,6 +2171,14 @@ function renderSheetBody() {
       <div class="row end"><button class="primary" data-close>Done</button></div>`;
   } else if (sh.kind === 'past') {
     d.innerHTML = pastSheetHtml();
+  } else if (sh.kind === 'replace') {
+    d.innerHTML = replaceHtml(sh.list);
+  } else if (sh.kind === 'past-details') {
+    d.innerHTML = detailsSheetHtml();
+  } else if (sh.kind === 'spot') {
+    const ev = byId(sh.id);
+    d.innerHTML = `<div class="sheet-head"><button class="back" data-close>‹ Back</button><h2>${esc(describe(ev, names()))}</h2></div><p class="muted">Tap where it was. ${US} attack →</p><div id="spotPitch"></div>`;
+    drawSpotPitch(ev);
   } else if (sh.kind === 'clock') {
     const c = S.meta.clock;
     // Labels follow the countdown on screen; each button shows what the clock will read.
@@ -1656,22 +2190,25 @@ function renderSheetBody() {
         <div class="now"><small>${esc(Clock.halfLabel(c.half))}</small><b id="sheetClock">${Clock.formatCountdown(Clock.elapsedMs(c, now()), c.half, MC())}</b></div>
         ${adj(-10000, '+10 s')}${adj(-60000, '+1 min')}
       </div>
-      <div class="row end"><button class="primary" data-close>Done</button></div>`;
+      <div class="row end">${canGoBack() ? `<button class="push-left" data-half-back>Back to ${esc(Clock.halfLabel(c.half - 1))}</button>` : ''}<button class="primary" data-close>Done</button></div>`;
   } else if (sh.kind === 'help') {
     d.innerHTML = helpHtml();
+  } else if (sh.kind === 'layout') {
+    d.innerHTML = layoutChoice();
   } else if (sh.kind === 'export') {
     const pick = (kind, title, sub) => `<button class="${S.exportFile?.kind === kind ? 'on' : ''}" data-pick-file="${kind}"><b>${title}</b><small>${sub}</small></button>`;
     // Back button at the top too (JJ, 2026-12-13: needed a way out of Export).
     d.innerHTML = `<div class="sheet-head"><button class="back" data-close>‹ Back to match</button><h2>Export</h2></div>
       <p class="muted">1. Pick a file. 2. <b>Open</b> the report here, or <b>Save file</b> to keep or send it.</p>
-      <div class="export-list">
-        ${pick('half', 'Half-time report', 'PDF for the manager, 1st half')}
-        ${pick('full', 'Full-time report', 'PDF for the manager, whole match')}
-        ${pick('zip', 'Full match data', 'Events CSV + match info JSON in one .zip, for the laptop and backup')}
+      <div class="export-list four">
+        ${pick('half', 'Half-time report', 'PDF, 1st half')}
+        ${pick('full', 'Full-time report', 'PDF, whole match')}
+        ${pick('phone', 'Phone version', 'PDF, tall pages for a phone')}
+        ${pick('zip', 'Full match data', '.zip for the laptop and backup')}
       </div>
       ${saveBoxHtml()}
       <div class="folds">${notesBoxHtml(S.meta.notes)}${flagsHtml(statsHalves())}</div>
-      <p class="muted">${S.meta.exportedAt ? `Match data last saved ${new Date(S.meta.exportedAt).toLocaleTimeString()}.` : 'Match data not saved yet.'}</p>
+      <p class="muted">${S.meta.exportedAt ? `Match data last saved ${new Date(S.meta.exportedAt).toLocaleTimeString()}${isBackedUp(S.meta) ? '.' : ', but it has changed since.'}` : 'Match data not saved yet.'}</p>
       <div class="row end"><button class="push-left" data-to-menu>Main menu (match stays open)</button><button data-close>Cancel</button></div>`;
   }
 }
@@ -1680,7 +2217,7 @@ function renderSheetBody() {
 function helpHtml() {
   const t = esc(themShort());
   const sw = (cls, label) => `<span class="hb ${cls}">${label}</span>`;
-  return `<div class="sheet-head"><button class="back" data-close>‹ Back</button><h2>What each button means</h2></div>
+  return `<div class="sheet-head"><button class="back" data-close>‹ Back</button><h2>What each button means</h2><button class="push-right" data-open-layout>Match screen: ${LAYOUTS[getLayout()].label}</button></div>
     <div class="help-cols"><div>
     <h3>Attack</h3>
     <p>Starts when ${US} carry or kick the ball past <b>our own ${CONFIG.ATTACK_START_LINE_M}</b> in possession. Recycling back out is the same attack. Ends on a <b>shot</b> or a <b>turnover</b>. A foul won does <b>not</b> end it.</p>
@@ -1702,7 +2239,7 @@ function helpHtml() {
     <h3>Cards</h3>
     <p>Yellow: noted. Black: ${CONFIG.SIN_BIN_MIN} min sin bin, the player is marked off. Red: off for the rest of the match. A 2nd yellow: log a red.</p>
     <h3>Clock</h3>
-    <p>Nothing logs while the clock is stopped. Tap the time to nudge it to the referee's watch.</p>
+    <p>Nothing logs while the clock is stopped. Tap the time to nudge it to the referee's watch, or to go back if Next half was tapped by mistake.</p>
     ${S.meta?.tracked?.attack_chains ? `<h3>Attack chains</h3><p>An attack starts from the last ball ${US} won. Log each ${sw('score', 'T/O won')} <b>before</b> its attack, or it shows "start not logged".</p>` : ''}
     </div></div>
     <div class="row end"><button class="primary" data-close>Done</button></div>`;
@@ -1743,7 +2280,7 @@ function loadJsPdf() {
 // Saving is two taps on purpose: tap 1 makes the file, tap 2 saves it.
 // iPads only open the save/share menu straight from a tap, so the file
 // must be ready before that tap.
-const FILE_LABELS = { half: 'Half-time report', full: 'Full-time report', zip: 'Full match data' };
+const FILE_LABELS = { half: 'Half-time report', full: 'Full-time report', phone: 'Phone version', zip: 'Full match data' };
 
 // The match being exported: the past match open in the list, else the live one.
 const exportCtx = () => (S.sheet?.kind === 'past' && S.past ? S.past : { meta: S.meta, log: S.log });
@@ -1758,12 +2295,14 @@ async function prepareFile(kind) {
   try {
     let name; let data; let type;
     const ctx = exportCtx();
+    // When the data was gathered, not when it is saved: anything logged in between isn't in the file.
+    const builtAt = Math.max(now(), ctx.meta.changedAt ?? 0);
     if (kind === 'zip') {
       const slug = matchSlug(ctx.meta);
       // Saved at full time before "End match": count the half being played too.
       const c = ctx.meta.clock;
       const played = c && ctx.meta.status === 'live' ? { ...(c.played ?? {}), [c.half]: Clock.elapsedMs(c, now()) } : (c?.played ?? {});
-      const meta = { ...ctx.meta, exportedAt: now(), clock: { ...c, played } };
+      const meta = { ...ctx.meta, exportedAt: builtAt, clock: { ...c, played } };
       data = zipFiles([
         { name: `${slug}_events.csv`, text: eventsToCsv(ctx.log, matchConfig(ctx.meta), ctx.meta.lineup ?? [], played, ctx.meta.unreliable) },
         { name: `${slug}_header.json`, text: JSON.stringify(matchHeader(meta), null, 2) },
@@ -1775,7 +2314,7 @@ async function prepareFile(kind) {
       name = reportFileName(ctx.meta, kind, CONFIG); type = 'application/pdf';
     }
     if (S.exportFile?.kind !== kind) return; // picked something else meanwhile
-    S.exportFile = { kind, status: 'ready', name, data, type };
+    S.exportFile = { kind, status: 'ready', name, data, type, builtAt, matchId: ctx.meta.id };
   } catch (err) {
     console.error(err);
     S.exportFile = { kind, status: 'error', message: err.message };
@@ -1826,8 +2365,8 @@ function saveBoxHtml() {
 function markSaved(f, status) {
   f.status = status;
   if (f.kind !== 'zip') return;
-  if (S.sheet?.kind === 'past' && S.past) { S.past.meta = { ...S.past.meta, exportedAt: now() }; persist(saveMatch(S.past.meta)); }
-  else if (S.meta) { S.meta = { ...S.meta, exportedAt: now() }; saveMeta(); }
+  if (S.past?.meta.id === f.matchId) { S.past.meta = { ...S.past.meta, exportedAt: f.builtAt }; saveMatch(S.past.meta); }
+  else if (S.meta?.id === f.matchId) { S.meta = { ...S.meta, exportedAt: f.builtAt }; saveMeta(); }
 }
 
 // Must run straight from the tap (no waiting before navigator.share).
@@ -1859,14 +2398,62 @@ async function fallbackDownload(f) {
 // ---------- one click handler for the whole app ----------
 let lastLogTap = { key: '', at: 0 };
 let flipArmed = 0;
+let lastUndoAt = 0; // a double tap on Undo must not hit the Redo that takes its place
+
+// A quick second tap in the same place, just after a sheet opened or shut, was
+// meant for what was there before. Swallow it, on the pitch too.
+let sheetMovedAt = 0;
+let lastDown = { x: -99, y: -99 };
+let strayTap = false;
+document.addEventListener('pointerdown', (e) => {
+  strayTap = !!S.meta && !$('#live').hidden && now() - sheetMovedAt < CONFIG.DOUBLE_TAP_MS && Math.hypot(e.clientX - lastDown.x, e.clientY - lastDown.y) < 30;
+  lastDown = { x: e.clientX, y: e.clientY };
+  if (strayTap) e.stopPropagation();
+}, true);
+document.addEventListener('click', (e) => {
+  if (!strayTap) return;
+  strayTap = false;
+  e.stopPropagation();
+  e.preventDefault();
+}, true);
+
+// For a button that needs a second tap: the first one only changes its words.
+// A double tap is still one tap.
+function secondTap(b, text) {
+  const at = Number(b.dataset.armed ?? 0);
+  if (at) return now() - at >= CONFIG.DOUBLE_TAP_MS;
+  b.dataset.armed = String(now());
+  b.textContent = text;
+  return false;
+}
+const halfLeftMs = () => Clock.halfLengthMs(S.meta.clock.half, MC()) - Clock.elapsedMs(S.meta.clock, now());
+
+// "Next half" by mistake: it can be taken back until something is logged in the new half.
+function canGoBack() {
+  const c = S.meta.clock;
+  return S.meta.prevHalf?.clock.half === c.half - 1 && !activeEvents(S.log).some((e) => e.half === c.half);
+}
+
 // Second kickout in a row by one team: first tap warns, a tap within this time logs it.
 let koRepeatArmed = { team: '', at: 0 };
 const KO_REPEAT_CONFIRM_MS = 6000;
 // Shot spot at the wrong end: flip it and say so.
 function fixShotSpot(p, team) {
   const f = shotSpotFix(p.x, p.y, team);
-  if (f.flipped) { banner('That spot was in their own half, so it was moved to the other end. Edit it if wrong.'); setTimeout(() => banner(''), 5000); }
+  if (f.flipped) { banner('That spot was in their own half, so it was moved to the other end. Edit it if wrong.', 5000); }
   return { x: f.x, y: f.y };
+}
+// Undo: gone from the numbers, with Redo offered for a few seconds.
+function undoEvent(id) {
+  S.undone = { id, at: now() };
+  if (S.autoTab?.id === id) { S.mode = S.autoTab.from; S.autoTab = null; }
+  removeEvent(id);
+  setTimeout(renderStrip, CONFIG.REDO_WINDOW_MS + 50);
+}
+// Done in the edit sheet goes back to the list it was opened from.
+function backToList() {
+  const back = S.sheet?.kind === 'edit' ? S.sheet.back : null;
+  if (back) openSheet(back); else closeSheet();
 }
 document.addEventListener('click', (e) => {
   const b = e.target.closest('button, tr[data-profile], tr[data-past]');
@@ -1875,6 +2462,9 @@ document.addEventListener('click', (e) => {
   if (handleHomeClick(b)) return;
   if (!S.meta) return;
   const d = b.dataset;
+  if (S.fixing && handleFixClick(d)) return;
+  // The player sheet belongs to the event just logged; any other button ends a spot job.
+  if (S.sheet?.kind !== 'scorer') endSpotJobs();
   const inSheet = !!b.closest('#sheet');
   const editing = inSheet && S.sheet?.kind === 'edit' ? byId(S.sheet.id) : null;
   // Nothing is logged while the clock is stopped (corrections to their score are fine).
@@ -1887,22 +2477,25 @@ document.addEventListener('click', (e) => {
     lastLogTap = { key, at: now() };
   }
 
+  // The player sheet opens under the finger: a double tap must not pick someone.
+  if (S.sheet?.kind === 'scorer' && now() - lastLogTap.at < CONFIG.DOUBLE_TAP_MS) return;
+
+  if (d.moveCancel !== undefined) return; // endSpotJobs has done it
   if (d.mode) {
+    S.autoTab = null;
+    if (d.mode === S.mode) return; // already here: keep the player and spot picked
     // Tiny slide of the buttons panel so the switch isn't a hard cut (taps still work during it).
     const order = tabs().map(([k]) => k);
     const dir = order.indexOf(d.mode) >= order.indexOf(S.mode) ? 1 : -1;
-    const changed = d.mode !== S.mode;
     S.mode = d.mode; S.pending = blankPending(); render();
-    if (changed) {
-      $('#panelBody').style.setProperty('--dx', `${dir * 14}px`);
-      replay($('#panelBody'), 'tab-in'); // the pitch just swaps (JJ: a fade there flashed)
-    }
+    $('#panelBody').style.setProperty('--dx', `${dir * 14}px`);
+    replay($('#panelBody'), 'tab-in'); // the pitch just swaps (JJ: a fade there flashed)
   }
-  else if (d.subs !== undefined) { S.showSubs = !S.showSubs; render(); if (S.sheet) renderSheet(); }
+  else if (d.subs !== undefined) { if (S.sheet) { S.sheet.subs = !S.sheet.subs; renderSheet(); } else { S.showSubs = !S.showSubs; render(); } }
   else if (d.subStart !== undefined) { S.subMode = { onId: null, blood: false }; render(); }
   else if (d.subOn) { S.subMode = { ...S.subMode, onId: d.subOn }; render(); }
   else if (d.subCancel !== undefined) { S.subMode = null; render(); }
-  else if (d.flag) { const [stat, half] = d.flag.split(':'); S.meta = { ...S.meta, unreliable: toggleFlag(S.meta.unreliable, stat, half) }; saveMeta(); renderSheet(); renderStatsView(); }
+  else if (d.flag) { const [stat, half] = d.flag.split(':'); S.meta = { ...S.meta, unreliable: toggleFlag(S.meta.unreliable, stat, half) }; saveChange(); renderSheet(); renderStatsView(); }
   else if (b.id === 'idleNudge') { S.lastActivity = now(); $('#idleNudge').hidden = true; }
   else if (d.cardStart !== undefined) openSheet({ kind: 'card', team: 'ours', colour: null, player: null });
   else if (S.sheet?.kind === 'card' && d.cardTeam) { S.sheet = { ...S.sheet, team: d.cardTeam, player: null }; renderSheet(); }
@@ -1911,6 +2504,7 @@ document.addEventListener('click', (e) => {
   else if (S.sheet?.kind === 'card' && d.cardLog !== undefined) {
     const { team, colour, player } = S.sheet;
     closeSheet();
+    if (team === 'ours') S.pending.player = null;
     logEvent({ type: 'card', team, outcome: colour, player, playerId: team === 'ours' ? undefined : null });
   }
   else if (editing && d.setTo) patchEvent(editing.id, { outcome: d.setTo }); // a "how" that no longer fits is dropped
@@ -1926,6 +2520,7 @@ document.addEventListener('click', (e) => {
       const off = lineupEntry(S.meta.lineup, n);
       const blood = S.subMode.blood;
       S.subMode = null;
+      S.pending.player = null; // may be the one going off
       logEvent({ type: 'sub', outcome: blood ? 'blood' : 'standard', player: on.number, offPlayer: off.number, offPlayerId: off.playerId });
     } else if (!S.subMode) { S.pending.player = S.pending.player === n ? null : n; render(); }
   }
@@ -1935,55 +2530,62 @@ document.addEventListener('click', (e) => {
     const shot = EVENT_TYPES.attack.outcomes[d.attack].shot;
     const p = S.pending;
     const spot = shot ? fixShotSpot(p, 'ours') : { x: p.x, y: p.y };
-    const ev = logEvent({ type: 'attack', outcome: d.attack, player: p.player, ...spot, fromFree: shot && p.fromFree });
     S.pending = blankPending();
-    render();
+    const ev = logEvent({ type: 'attack', outcome: d.attack, player: p.player, ...spot, fromFree: shot && p.fromFree });
     // A shot with no player picked: ask who took it (players on the pitch now).
     const ask = p.player == null && (shot || S.meta.tracked?.player_on_attacks !== false);
     if (ask) openSheet({ kind: 'scorer', id: ev.id });
     else if (d.attack === 'turnover') askHow(ev.id);
   } else if (d.oppshot) {
     const p = S.pending;
-    logEvent({ type: 'opp_shot', outcome: d.oppshot, ...fixShotSpot(p, 'theirs'), fromFree: p.fromFree });
     S.pending = blankPending();
-    render();
+    logEvent({ type: 'opp_shot', outcome: d.oppshot, ...fixShotSpot(p, 'theirs'), fromFree: p.fromFree });
   } else if (d.to) {
     const p = S.pending;
-    const ev = logEvent({ type: 'turnover', outcome: d.to, player: p.player });
     S.pending = blankPending();
-    render();
+    const ev = logEvent({ type: 'turnover', outcome: d.to, player: p.player });
     // Player first, then "how" (JJ): the how buttons wait for the player sheet.
     if (p.player == null) openSheet({ kind: 'scorer', id: ev.id }); else askHow(ev.id);
   } else if (d.ko) {
     const [we, contest] = d.ko.split('-');
-    const prev = repeatKickout(S.log, S.mode);
-    const confirmed = koRepeatArmed.team === S.mode && now() - koRepeatArmed.at < KO_REPEAT_CONFIRM_MS;
+    const team = d.koTeam ?? S.mode; // whose kickout: said by the button, else by the tab
+    const prev = repeatKickout(S.log, team);
+    const confirmed = koRepeatArmed.team === team && now() - koRepeatArmed.at < KO_REPEAT_CONFIRM_MS;
     if (prev && !confirmed) {
-      koRepeatArmed = { team: S.mode, at: now() };
-      const who = S.mode === 'ours' ? US : them();
-      banner(`The last thing logged was a ${who} kickout. Not logged. Tap again to log a second one.`);
-      setTimeout(() => banner(''), KO_REPEAT_CONFIRM_MS);
+      koRepeatArmed = { team, at: now() };
+      const who = team === 'ours' ? US : them();
+      banner(`Two ${who} kickouts in a row? Not logged. Tap again if right.`, KO_REPEAT_CONFIRM_MS);
       return;
     }
     koRepeatArmed = { team: '', at: 0 };
     if (prev) banner('');
-    logEvent({ type: 'kickout', team: S.mode, outcome: kickoutOutcome(S.mode, we === '1', contest), x: S.pending.x, y: S.pending.y });
+    const { x, y } = S.pending;
     S.pending = blankPending();
-    render();
+    logEvent({ type: 'kickout', team, outcome: kickoutOutcome(team, we === '1', contest), x, y });
   } else if (b.id === 'oppScoreBtn') {
     // Tracking their shots: their score comes from the shot tab instead.
-    if (S.meta.tracked?.opp_shots) { S.mode = 'oppshot'; S.pending = blankPending(); render(); } else openSheet({ kind: 'opp' });
+    if (S.meta.tracked?.opp_shots) { if (S.mode !== 'oppshot') { S.mode = 'oppshot'; S.pending = blankPending(); render(); } } else openSheet({ kind: 'opp' });
   }
   else if (d.opp) {
     const delta = Number(d.delta);
-    const s = oppScore(S.log);
-    if (delta < 0 && (d.opp === 'goal' ? s.goals : s.points) < 1) return;
+    if (delta < 0) {
+      // Take the wrong tap itself out of the log, so each half and the timeline
+      // come right too. Only with no such score to remove is a minus logged.
+      const wrong = sortEvents(activeEvents(S.log)).filter((ev) => ev.type === 'opp_score' && ev.outcome === d.opp && ev.delta > 0).at(-1);
+      if (wrong) { closeSheet(); undoEvent(wrong.id); return; }
+      const s = oppScore(S.log);
+      if ((d.opp === 'goal' ? s.goals : s.points) < CONFIG.SCORE_VALUES[d.opp === 'goal' ? 'point' : d.opp]) return;
+    }
     if (inSheet) closeSheet();
     logEvent({ type: 'opp_score', outcome: d.opp, delta });
-  } else if (b.id === 'undo' || b.id === 'stripUndo') {
+  } else if (b.id === 'stripUndo') {
     const last = lastActive(S.log);
-    if (last) { S.undone = { id: last.id, at: now() }; removeEvent(last.id); setTimeout(renderStrip, CONFIG.REDO_WINDOW_MS + 50); }
+    if (!last || now() - lastUndoAt < CONFIG.DOUBLE_TAP_MS) return;
+    lastUndoAt = now();
+    undoEvent(last.id);
   } else if (b.id === 'stripRedo') {
+    if (now() - lastUndoAt < CONFIG.DOUBLE_TAP_MS) return;
+    lastUndoAt = now();
     const id = S.undone?.id;
     S.undone = null;
     if (id && byId(id)?.deleted) patchEvent(id, { deleted: false });
@@ -1994,16 +2596,23 @@ document.addEventListener('click', (e) => {
     S.lastActivity = now();
     // Restarting a half whose time is up: usually the next half should have been started.
     if (Clock.isRunning(S.meta.clock) && Clock.elapsedMs(c, now()) >= Clock.halfLengthMs(c.half, MC()) && c.half < Clock.HALVES.length) {
-      banner(`${Clock.halfLabel(c.half)} time is up. New half? Pause and tap Next half first.`);
-      setTimeout(() => banner(''), 6000);
+      banner(`${Clock.halfLabel(c.half)} time is up. New half? Pause and tap Next half first.`, 6000);
     }
-    saveMeta(); renderClock(); renderStrip();
+    saveMeta(); render();
   } else if (d.nudge) { S.meta = { ...S.meta, clock: Clock.nudge(S.meta.clock, Number(d.nudge), now()) }; saveMeta(); renderClock(); }
+  else if (d.halfBack !== undefined && canGoBack()) {
+    const { clock, dir } = S.meta.prevHalf;
+    S.meta = { ...S.meta, clock, dir, prevHalf: null };
+    S.undone = null;
+    followHalf();
+    saveMeta(); render();
+  }
   else if (b.id === 'nextHalf') openSheet({ kind: 'half' });
   else if (b.id === 'clockAdjust') openSheet({ kind: 'clock' });
   else if (b.id === 'viewToggle') setView($('#statsView').hidden ? 'stats' : 'log');
   else if (b.id === 'flip') {
     // Mid-half a flip sends every later shot to the wrong end, so it takes two taps.
+    if (now() - flipArmed < CONFIG.DOUBLE_TAP_MS) return; // a double tap is one tap
     if (halfUnderway() && now() - flipArmed > 4000) {
       flipArmed = now();
       b.textContent = 'Flip? Tap again';
@@ -2023,25 +2632,37 @@ document.addEventListener('click', (e) => {
   else if (d.filter) { S.filters[d.filter] = d.value; render(); }
   else if (d.statsMap) { S.statsMap = d.statsMap; renderStatsView(); }
   // dialog buttons
-  else if (d.close !== undefined) closeSheet();
-  else if (d.edit) openSheet({ kind: 'edit', id: d.edit });
+  else if (d.close !== undefined) backToList();
+  else if (d.edit) openSheet({ kind: 'edit', id: d.edit, back: { ...S.sheet, scroll: $('#sheet .ev-list')?.scrollTop } });
+  else if (editing && d.evMin) patchEvent(editing.id, shiftTime(editing, Number(d.evMin) * 60000, halfSoFar(editing.half)));
+  else if (editing && d.evHalf) patchEvent(editing.id, moveToHalf(editing, Number(d.evHalf), halfSoFar(Number(d.evHalf))));
+  // Wrong kickout tab: who won the ball stays as tapped.
+  else if (editing && d.evTeam) patchEvent(editing.id, { team: d.evTeam, outcome: kickoutOutcome(d.evTeam, kickoutWeWon(editing), outcomeDef('kickout', editing.outcome).contest) });
+  else if (editing && d.subFixOn) { const p = S.meta.lineup.find((x) => x.playerId === d.subFixOn); patchEvent(editing.id, { player: p.number, playerId: p.playerId }); }
+  else if (editing && d.subFixOff) { const p = S.meta.lineup.find((x) => x.playerId === d.subFixOff); patchEvent(editing.id, { offPlayer: p.number, offPlayerId: p.playerId }); }
   else if (editing && d.setOutcome) patchEvent(editing.id, { outcome: d.setOutcome, fromFree: EVENT_TYPES.attack.outcomes[d.setOutcome].shot && editing.fromFree });
   else if (editing && d.setPlayer) { const n = Number(d.setPlayer); const player = editing.player === n ? null : n; patchEvent(editing.id, { player, playerId: player == null || editing.team === 'theirs' ? null : playerIdFor(player) }); }
   else if (editing && d.setNoplayer !== undefined) patchEvent(editing.id, editing.noPlayer ? { noPlayer: false } : { player: null, playerId: null, noPlayer: true });
   else if (editing && d.setOppShot) patchEvent(editing.id, { outcome: d.setOppShot });
   else if (editing && d.setKo) { const [we, contest] = d.setKo.split('-'); patchEvent(editing.id, { outcome: kickoutOutcome(editing.team, we === '1', contest) }); }
   else if (editing && d.move !== undefined) {
-    S.moving = editing.id;
+    S.moving = { id: editing.id, back: S.sheet.back };
     S.mode = editing.type === 'kickout' ? editing.team : editing.type === 'opp_shot' ? 'oppshot' : 'attack';
+    S.pending = blankPending();
+    banner('');
     closeSheet();
     render();
-    banner('Tap the pitch to place it.');
-  } else if (editing && d.delete !== undefined) { removeEvent(editing.id); closeSheet(); }
+  } else if (editing && d.delete !== undefined) { const { id } = editing; const back = S.sheet.back; closeSheet(); removeEvent(id); if (back) openSheet(back); }
   else if (d.confirmHalf !== undefined) {
+    const left = halfLeftMs();
+    if (left > 0 && !secondTap(b, `${Clock.formatDuration(left)} left. Tap again`)) return;
     const flip = $('#flipNext').checked;
-    S.meta = { ...S.meta, clock: Clock.nextHalf(Clock.stop(S.meta.clock, now())), dir: flip ? (S.meta.dir === 'right' ? 'left' : 'right') : S.meta.dir };
+    const stopped = Clock.stop(S.meta.clock, now());
+    // Kept so it can be taken back. Tapped early = play is still going on, so that clock keeps running.
+    const prevHalf = { clock: left > 0 ? S.meta.clock : stopped, dir: S.meta.dir };
+    S.meta = { ...S.meta, prevHalf, clock: Clock.nextHalf(stopped), dir: flip ? (S.meta.dir === 'right' ? 'left' : 'right') : S.meta.dir };
     followHalf();
-    saveMeta(); closeSheet(); render();
+    saveChange(); closeSheet(); render();
   } else if (d.scorer && S.sheet?.kind === 'scorer') {
     const n = Number(d.scorer);
     const id = S.sheet.id;
@@ -2057,18 +2678,39 @@ document.addEventListener('click', (e) => {
   } else if (d.saveFile !== undefined) { saveFile(); }
   else if (d.toMenu !== undefined) { closeSheet(); showHome(); }
   else if (d.endMatch !== undefined) {
-    if (!S.meta.exportedAt && !b.dataset.armed) { b.dataset.armed = '1'; b.textContent = 'Not exported. Tap again to end'; return; }
+    const left = halfLeftMs();
+    const why = [left > 0 ? `${Clock.formatDuration(left)} left` : '', isBackedUp(S.meta) ? '' : S.meta.exportedAt ? 'Changed since the export' : 'Not exported'].filter(Boolean).join('. ');
+    if (why && !secondTap(b, `${why}. Tap again to end`)) return;
     S.meta = { ...S.meta, status: 'finished', clock: Clock.endMatch(Clock.stop(S.meta.clock, now())) };
     saveMeta(); closeSheet(); showHome();
   }
 });
 
-// Notes: keep every keystroke (the sheet can redraw), save when the box loses focus.
+// Notes: keep every keystroke (the sheet can redraw), save when typing stops for
+// a moment, when the box loses focus, and when the page goes away.
+let notesDue = null; // { past, timer }
+function saveNotes() {
+  if (!notesDue) return;
+  clearTimeout(notesDue.timer);
+  const { past } = notesDue;
+  notesDue = null;
+  if (!past) { if (S.meta) saveChange(); } else if (S.past) { S.past.meta = stamped(S.past.meta); saveMatch(S.past.meta); }
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) saveNotes();
+  else if (!S.meta && onMenu()) checkForUpdate(); // an app left open for weeks still hears of a new version
+});
+addEventListener('pagehide', () => { saveNotes(); releaseLive(); });
+// Brought back by the Back button: another tab may have had the match meanwhile.
+addEventListener('pageshow', (e) => { if (e.persisted && S.meta) { if (allSaved()) location.reload(); else takeLive({ lost: lostLive }).then((ok) => { if (!ok) lostLive(); }); } });
 const notesOwner = () => (S.sheet?.kind === 'past' ? S.past?.meta : S.sheet?.kind === 'export' ? S.meta : null);
 document.addEventListener('toggle', (e) => { if (e.target.classList?.contains('notes-fold')) S.notesOpen = e.target.open; }, true);
 document.addEventListener('input', (e) => {
+  if (e.target.id === 'sqPaste' && S.sheet) S.sheet.text = e.target.value; // kept when the sheet redraws
   if (e.target.id !== 'matchNotes' || !notesOwner()) return;
   notesOwner().notes = e.target.value;
+  clearTimeout(notesDue?.timer);
+  notesDue = { past: S.sheet.kind === 'past', timer: setTimeout(saveNotes, 500) };
 });
 
 document.addEventListener('change', (e) => {
@@ -2076,12 +2718,17 @@ document.addEventListener('change', (e) => {
     const m = notesOwner();
     if (!m) return;
     m.notes = e.target.value.trim();
-    if (m === S.meta) saveMeta(); else persist(saveMatch(m));
+    clearTimeout(notesDue?.timer);
+    notesDue = { past: m !== S.meta };
+    saveNotes();
     return;
   }
   if (handleSetupChange(e.target)) return;
   if (!S.meta) return;
+  if (!S.sheet) endSpotJobs();
   if (e.target.id === 'fromFree') S.pending.fromFree = e.target.checked;
+  else if (e.target.id === 'flipNext' && S.sheet) S.sheet.noFlip = !e.target.checked;
+  else if (e.target.dataset.setBlood !== undefined && S.sheet?.kind === 'edit') patchEvent(S.sheet.id, { outcome: e.target.checked ? 'blood' : 'standard' });
   else if (e.target.id === 'bloodSub' && S.subMode) S.subMode.blood = e.target.checked;
   else if (e.target.id === 'playerFilter') { S.filters.player = e.target.value; render(); }
   else if (e.target.dataset.setFree !== undefined && S.sheet?.kind === 'edit') patchEvent(S.sheet.id, { fromFree: e.target.checked });
@@ -2089,7 +2736,9 @@ document.addEventListener('change', (e) => {
 
 $('#pdfView').addEventListener('close', (e) => clearPdf(e.target));
 $('#sheet').addEventListener('close', () => {
+  saveNotes();
   S.sheet = null;
+  if (S.fixing) { endFix(); refreshMenu(); }
   S.notesOpen = false;
   if (!$('#setup').hidden) renderTeamPick();
 });

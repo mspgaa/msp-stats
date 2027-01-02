@@ -34,7 +34,7 @@ def normal_half_s(half: int, header: dict | None = None) -> float:
 @dataclass
 class Match:
     header: dict
-    events: pd.DataFrame  # active (not deleted) rows, sorted by time, with t (s since throw-in)
+    events: pd.DataFrame  # active (not deleted) rows, in the order logged, with t (s since throw-in)
     half_len_s: dict = field(default_factory=dict)  # real length of each half played
 
     @property
@@ -42,9 +42,7 @@ class Match:
         return self.header.get("tracked") or {}
 
     def is_tracked(self, module: str) -> bool:
-        # these count as off if the file doesn't mention them; the rest are on unless switched off
-        default = module not in {"turnovers", "opp_shots", "attack_chains"}
-        return bool(self.tracked.get(module, default))
+        return stats.is_tracked(self.tracked, module)
 
     @property
     def halves(self) -> list[int]:
@@ -88,7 +86,8 @@ def make_match(header: dict, events: pd.DataFrame) -> Match:
         acc += half_len[h]
     ev["t"] = ev["half"].map(starts) + ev["match_time_s"].astype(float)
     ev["minute"] = (ev["match_time_s"] // 60).astype(int)
-    sort_cols = ["t", "seq"] if "seq" in ev else ["t"]
+    # Match order is half, then the order tapped (like the app): the clock can be moved back mid-half.
+    sort_cols = ["half", "seq"] if "seq" in ev else ["t"]
     ev = ev.sort_values(sort_cols, kind="stable").reset_index(drop=True)
     ev["points"] = 0
     att = ev["event_type"] == "attack"
@@ -99,13 +98,20 @@ def make_match(header: dict, events: pd.DataFrame) -> Match:
     return Match(header=header, events=ev, half_len_s=half_len)
 
 
-def matches_from_folder(path, include_unreliable: bool = True) -> tuple[list[Match], list[str]]:
+def build_matches(matches: pd.DataFrame, events: pd.DataFrame) -> list[Match]:
+    return [make_match(m.header, events[events["match_id"] == m.match_id]) for m in matches.itertuples()]
+
+
+def matches_from_folder(path) -> tuple[list[Match], list[str]]:
     """Every match in a folder (or a single .zip), oldest first."""
-    matches, events, problems = stats.load_folder(path, include_unreliable=include_unreliable)
-    out = []
-    for m in matches.itertuples():
-        out.append(make_match(m.header, events[events["match_id"] == m.match_id]))
-    return out, problems
+    matches, events, problems = stats.load_folder(path)
+    return build_matches(matches, events), problems
+
+
+def without_flagged(m: Match, *flags: str) -> Match:
+    """The match without the halves where any of these stats is marked "not confident"."""
+    skip = stats.flagged_halves(m.header.get("unreliable"), *flags)
+    return Match(m.header, m.events[~m.events["half"].isin(skip)], m.half_len_s) if skip else m
 
 
 def segment_label(half: int, time_s: float) -> str:
@@ -343,7 +349,11 @@ def kickout_chains(m: Match) -> pd.DataFrame:
     is (roughly) one passage that started from the first one. This is an
     estimate: a turnover in midfield also changes who has the ball, so
     "points after" counts every score in that passage.
+    Empty unless both teams' kickouts were tracked: with one side missing, a
+    passage would run on through the kickouts nobody logged.
     """
+    if not (m.is_tracked("kickouts_ours") and m.is_tracked("kickouts_theirs")):
+        return pd.DataFrame(columns=["t", "half", "team", "outcome", "we_won", "depth", "our_points_after", "their_points_after", "we_scored_next"])
     e = m.events
     rows = []
     kos = e[e["event_type"] == "kickout"]
@@ -379,6 +389,83 @@ def kickout_chain_summary(ch: pd.DataFrame) -> pd.DataFrame:
                          "their_points": int(g["their_points_after"].sum()),
                          "net_per_ko": ratio(int(g["our_points_after"].sum()) - int(g["their_points_after"].sum()), len(g))})
     return pd.DataFrame(rows)
+
+
+def kickouts_by_length(all_matches: list[Match]) -> tuple[pd.DataFrame, int]:
+    """Kickouts of each length over the season, with the points that followed (see kickout_chains).
+
+    Only matches where both sides' kickouts were tracked, without the halves
+    flagged for either. The points are the real scores, flagged or not.
+    Returns (table, how many matches it is from). depth "none" = no spot logged.
+    """
+    parts = [c for c in (kickout_chains(without_flagged(m, "kickouts_ours", "kickouts_theirs")) for m in all_matches) if len(c)]
+    ch = pd.concat(parts, ignore_index=True) if parts else kickout_chains(Match({"tracked": {"kickouts_ours": False}}, pd.DataFrame()))
+    rows = []
+    for team in ["ours", "theirs"]:
+        for depth in ["short", "mid", "long", "none"]:
+            g = ch[(ch["team"] == team) & (ch["depth"].isna() if depth == "none" else ch["depth"] == depth)]
+            if depth == "none" and g.empty:
+                continue
+            us, them = int(g["our_points_after"].sum()), int(g["their_points_after"].sum())
+            rows.append({"team": team, "depth": depth, "kickouts": len(g), "we_won": int(g["we_won"].astype(int).sum()),
+                         "our_points": us, "their_points": them, "net": us - them, "net_per_ko": ratio(us - them, len(g))})
+    return pd.DataFrame(rows), len(parts)
+
+
+# ---------- where our attacks start ----------
+
+# Same ids, words and rules as src/stats/chains.js.
+CHAIN_STARTS = {"ko_ours": "Our kickout kept", "ko_theirs": "Their kickout won", "turnover": "Turnover won",
+                "throw_in": "Throw-in", "unknown": "Start not logged"}
+
+
+def attack_starts(m: Match) -> pd.Series:
+    """How we got the ball for each attack (one start id per attack row).
+
+    Go through the match in order and remember the last time we won the ball;
+    forget it when they get it. The next attack takes that start and uses it up.
+    Nothing remembered = 'unknown', never a guess.
+    """
+    starts, pending, half = {}, None, None
+    for r in m.events.itertuples():
+        if r.half != half:
+            half, pending = r.half, "throw_in"
+        if r.event_type == "kickout":
+            we_won = r.outcome.startswith("won") == (r.team == "ours")
+            pending = ("ko_ours" if r.team == "ours" else "ko_theirs") if we_won else None
+        elif r.event_type in ("turnover", "throw_in"):
+            pending = r.event_type if r.outcome == "won" else None
+        elif r.event_type == "opp_shot" or (r.event_type == "opp_score" and r.delta > 0):
+            pending = None
+        elif r.event_type == "attack":
+            starts[r.Index] = pending or "unknown"
+            pending = None
+    return pd.Series(starts, dtype=object)
+
+
+def attack_start_table(all_matches: list[Match]) -> tuple[pd.DataFrame, int]:
+    """Per start over the season: attacks, how they ended, points. Returns (table, matches used).
+
+    Needs both teams' kickouts and turnovers tracked. A half where any of those,
+    attacks or shots is flagged is left out.
+    """
+    need = ["kickouts_ours", "kickouts_theirs", "turnovers"]
+    parts = []
+    for m in all_matches:
+        if all(m.is_tracked(x) for x in need):
+            m = without_flagged(m, *need, "attacks", "shots")
+            a = m.events[m.events["event_type"] == "attack"].copy()
+            if len(a):
+                a["start"] = attack_starts(m)
+                parts.append(a)
+    att = pd.concat(parts, ignore_index=True) if parts else pd.DataFrame(columns=["start", "outcome", "points"])
+    rows = []
+    for sid, label in CHAIN_STARTS.items():
+        g = att[att["start"] == sid]
+        n, sc, lost = len(g), int(g["outcome"].isin(SCORE_OUTCOMES).sum()), int((g["outcome"] == "turnover").sum())
+        rows.append({"start": sid, "label": label, "attacks": n, "share": ratio(n, len(att)), "score": sc, "miss": n - sc - lost,
+                     "turnover": lost, "conversion": ratio(sc, n), "points": int(g["points"].sum()), "pts_per_attack": ratio(int(g["points"].sum()), n)})
+    return pd.DataFrame(rows), len(parts)
 
 
 # ---------- flow: worm, runs, droughts ----------
@@ -428,7 +515,7 @@ def scoring_runs(m: Match, min_points: int = 3) -> pd.DataFrame:
 def droughts(m: Match, team: str = "us") -> list[dict]:
     """Longest spells without a score by `team` (throw-in and full time count as edges)."""
     f = _undo_corrections(score_flow(m))
-    times = [0.0, *f.loc[f["team"] == team, "t"].tolist(), m.length_s]
+    times = sorted([0.0, *f.loc[f["team"] == team, "t"].tolist(), m.length_s])
     gaps = [{"start": a, "end": b, "minutes": (b - a) / 60} for a, b in zip(times, times[1:])]
     return sorted(gaps, key=lambda g: -g["minutes"])
 
@@ -504,6 +591,12 @@ def player_table(m: Match, sh: pd.DataFrame | None = None) -> pd.DataFrame:
     if df.empty:
         return df
     df["pts_above_xp"] = df["points"] - df["xp"]
+    # not tracked = blank, never 0
+    blank = [] if m.is_tracked("turnovers") else ["to_won", "to_lost", "to_balance"]
+    if not m.is_tracked("player_on_attacks"):
+        blank += ["attack_turnovers", "to_balance"]
+    for col in ["to_won", "to_lost", "to_balance", "attack_turnovers"]:
+        df[col] = pd.array([pd.NA] * len(df) if col in blank else df[col], dtype="Int64")
     return df.sort_values(["started", "number"], ascending=[False, True], key=lambda c: c if c.name != "number" else c.fillna(999)).reset_index(drop=True)
 
 

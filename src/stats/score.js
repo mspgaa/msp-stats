@@ -44,5 +44,5 @@ export function lastScore(log, team) {
   const scores = activeEvents(log).filter((ev) => (team === 'ours'
     ? ev.type === 'attack' && outcomeDef('attack', ev.outcome).score
     : (oppScoreEntry(ev)?.n ?? 0) > 0));
-  return scores.reduce((best, ev) => (!best || ev.half > best.half || (ev.half === best.half && ev.timeMs >= best.timeMs) ? ev : best), null);
+  return scores.reduce((best, ev) => (!best || ev.half > best.half || (ev.half === best.half && ev.seq >= best.seq) ? ev : best), null);
 }

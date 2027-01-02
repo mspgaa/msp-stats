@@ -52,7 +52,7 @@
 .map-head { display: flex; align-items: center; gap: 12px; margin-bottom: 6px; padding-bottom: 4px; border-bottom: 1px solid var(--rule); }
 .map-head h3 { flex: 1; margin: 0; padding: 0; border: 0; }
 .map-head .seg.sel, .map-head .seg.sel button { min-height: 34px; font-size: 13.5px; }
-#playerPitch { max-width: 340px; margin: 0 auto; padding: 0; }
+#playerPitch { max-width: 315px; margin: 0 auto; padding: 0; }
 .facts { display: grid; grid-template-columns: 112px minmax(0, 1fr); margin: 8px 0 0; font-size: 14px; }
 .facts dt, .facts dd { margin: 0; padding: 5px 0; border-bottom: 1px solid var(--line); }
 .facts dt { color: var(--muted); }
@@ -68,3 +68,126 @@
   .kpis.k4, .kpis.k5 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .row-head { flex-wrap: wrap; }
 }
+
+/* ---- Season questions, year choice, changes over the season (2026-12-27) ---- */
+.amber { color: #8a5a00; font-style: normal; font-weight: 650; }
+.mr-main .nb { margin-left: 6px; font-size: 13px; }
+.pane button, .pane .btn-like { min-height: 44px; }
+.pane .seg.sel { min-height: 46px; }
+.pane .map-head .seg.sel button { min-height: 44px; }
+.pane .row-head { flex-wrap: wrap; row-gap: 8px; }
+.pane .row-head h1 { flex: 1 0 auto; }
+.pane .row-head .seg.sel { min-width: 0; }
+.pane .row-head { gap: 10px; }
+.pane .row-head .seg.sel button { padding: 0 8px; }
+.years button { min-width: 54px; }
+#seasonBody p { margin: 6px 0; }
+#seasonBody > h3 { margin-top: 12px; }
+.show-all { background: none; border: 0; padding: 0 14px 0 4px; text-decoration: underline; color: var(--muted); }
+.last-match .btn-like { margin-bottom: 4px; }
+.so-far { margin: 6px 0; display: flex; align-items: center; gap: 10px; }
+#home .map-head { margin-top: 14px; }
+#notBacked { margin: 4px 0 0; }
+#homeTrend { margin-top: 10px; }
+
+.pane .stats-table td small { margin-left: 4px; font-weight: 500; color: var(--muted); }
+.wide-left { grid-template-columns: minmax(0, 8fr) minmax(0, 5fr); }
+.season-main th, .season-main td { height: 38px; padding: 4px 8px; }
+.season-main tr:first-child th:first-child { width: 34%; }
+.zones { table-layout: fixed; }
+.zones th:first-child { width: 54px; padding-left: 0; }
+.zones th:last-child { width: 98px; }
+.season-shots .zones th:first-child { width: 108px; }
+.zones th, .zones td { padding: 5px 4px; }
+#season .zones td { font-size: 15px; letter-spacing: -.01em; }
+#season .zones td small { font-size: 12px; margin-left: 2px; }
+.stats-table .sum th, .stats-table .sum td { border-top: 1px solid var(--rule); }
+.line { margin: 8px 0; font-size: 15px; }
+#season .stats-table + .stats-table { margin-top: 12px; }
+#season .stats-table td { font-size: 16px; }
+.season-shots { grid-template-columns: 380px minmax(0, 1fr); }
+#seasonPitch { padding: 0; }
+.key { display: flex; align-items: center; gap: 5px; margin: 6px 0 0; }
+.key .k { width: 11px; height: 11px; margin-left: 10px; border-radius: 50% !important; background: #0b6b30; }
+.key .k:first-child { margin-left: 0; }
+.key .k.two { background: radial-gradient(#f59a23 0 45%, #0b6b30 50%); }
+.key .k.goal { width: 13px; height: 13px; box-shadow: 0 0 0 2px #fff, 0 0 0 3px #03301a; }
+.key .k.miss { background: none; border: 2px solid #d81e12; }
+.by-match, .trend { table-layout: fixed; }
+.by-match th, .by-match td, .trend th, .trend td { padding: 5px 6px !important; white-space: normal !important; }
+.by-match th span { display: block; overflow: hidden; text-overflow: ellipsis; }
+.by-match th:first-child { width: 104px; }
+.by-match td small { display: block; margin: 0 !important; }
+.trend th:first-child { width: 142px; }
+.trend tr:first-child th { vertical-align: bottom; }
+
+/* Players: tap a heading to sort */
+.ptabs { display: flex; align-items: center; gap: 12px; }
+.ptabs .seg:first-child { flex: 1; }
+.plist th:first-child { width: 21%; }
+.plist th.l { width: 10%; }
+.plist .c-shots, .plist .c-kickouts { width: 14%; }
+.plist .c-lastKickouts { width: 14%; }
+.plist .c-last { width: 9%; }
+.plist tr:first-child th { padding: 0; }
+.plist tr:first-child th.l { padding: 0 10px; }
+.th { width: 100%; min-height: 44px; padding: 0 10px; background: none; border: 0; text-align: right; font-size: 13px; font-weight: 700; line-height: 1.15; white-space: normal; }
+.plist th:first-child .th { text-align: left; }
+.th.on { box-shadow: inset 0 -3px 0 var(--ink) !important; }
+.plist td, .plist th { white-space: nowrap; }
+.kpis.k6 { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+
+/* Team list */
+#sheet:has(.sq-list) { width: min(860px, 96vw); }
+.push-right { margin-left: auto; }
+.sq-row { grid-template-columns: 72px minmax(0, 1fr) 224px 104px; }
+.sq-row input, .sq-row button, .tag-set button { min-height: 44px; }
+#sheet .sq-list { max-height: calc(100dvh - 420px); min-height: 150px; margin: 6px 0; }
+#sqMsg:empty, #detMsg:empty { display: none; }
+#sqMsg, #detMsg { margin: 6px 0; }
+.sq-ask { display: flex; align-items: center; gap: 10px; margin-top: 12px; padding: 10px 12px; border: 2px solid var(--ink); }
+.sq-ask p { flex: 1; margin: 0; }
+
+/* A past match */
+#sheet:has(.past-line) { width: min(820px, 96vw); }
+.past-line th, .past-line td { text-align: left !important; }
+.past-line td { font-size: 22px; font-weight: 800; }
+.past-fix { margin: 12px 0; }
+.past-fix button, .sheet-head button { min-height: 44px; }
+.export-list.four { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+#sheet:has(#spotPitch) { width: min(840px, 96vw); }
+#sheet .det-comp { display: grid; gap: 4px; font-size: 13px; font-weight: 600; }
+#sheet .det-comp .seg { min-height: 44px; }
+
+/* Setup: team list always in view. Subs four to a row, chips big enough for a finger. */
+.team-head { display: flex; align-items: flex-end; gap: 12px; border-bottom: 1px solid var(--rule); }
+.team-head h2 { flex: 1; border: 0 !important; margin: 0 !important; }
+.team-head button { min-height: 38px; margin-bottom: 4px; }
+#teamCount { margin: 0 0 4px; font-size: 13px; }
+.pchip { min-height: 40px; }
+@media (min-width: 901px) {
+  .setup .card { height: 100%; }
+  .setup-cols { grid-template-rows: minmax(0, 1fr); }
+  .setup-right { align-self: stretch; max-height: none; }
+  .setup-right .team-pick { margin-bottom: 0; }
+  .tp-subs .tp-list { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px 8px; }
+  .tp-sub { gap: 0; min-width: 0; }
+  .tp-sub .pchip { flex: 1; min-width: 0; padding: 0 6px; font-size: 13.5px; overflow: hidden; white-space: nowrap; }
+  .tp-sub .num { width: 40px; min-height: 40px !important; padding: 0 2px !important; }
+}
+@media (min-width: 901px) and (min-height: 761px) { .tp-slot { min-height: 44px; } .tp-slot .pchip { min-height: 40px; } }
+/* Setup: a number two players share */
+.tp-sub .num.clash { border: 2px solid var(--accent) !important; background: #fff6dc !important; }
+
+/* Messages never sit on the page title: bottom of the menu pages, beside the title on setup. */
+body.with-side > .banner { position: fixed; top: auto; bottom: 0; left: 240px; right: 0; padding: 10px 28px calc(10px + var(--safe-b)); text-align: left; }
+body:has(#setup:not([hidden])) > .banner { left: 290px; right: 40px; top: 12px; padding: 7px 14px; text-align: left; }
+@media (max-width: 760px) { body.with-side > .banner { left: 0; } .wide-left, .season-shots { grid-template-columns: minmax(0, 1fr); } .export-list.four { grid-template-columns: minmax(0, 1fr); } }
+
+/* Match screen version (trial) */
+.layout-pick { display: grid; gap: 8px; }
+.layout-pick button { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 12px; align-items: center; text-align: left; padding: 12px 14px; min-height: 60px; background: #fff; border: 1px solid var(--line); }
+.sheet .layout-pick button.on { border-color: var(--ink); outline: 1px solid var(--ink); background: var(--fill, #efefec); }
+.side-layout { margin-top: auto; background: none; border: 0; padding: 0 4px; min-height: 44px; text-align: left; font-size: 14px; font-weight: 500; }
+.side-layout + .side-foot { margin-top: 0; }
+.layout-pick span { font-weight: 500; font-size: 14px; color: var(--muted); }

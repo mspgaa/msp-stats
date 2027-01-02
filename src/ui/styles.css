@@ -179,14 +179,14 @@ textarea { font: inherit; font-size: 16px; width: 100%; padding: 10px; border: 1
 @media (max-width: 520px) { .pick-row { grid-template-columns: auto 56px minmax(0, 1fr); } .pick-row em { display: none; } }
 
 .shot-two { fill: #ff9a1f; }
-.ko.won { fill: #3ee07a; stroke: #063; stroke-width: .3; }
-.ko.lost { fill: #ff5a4e; stroke: #600; stroke-width: .3; }
-.ko.break { fill-opacity: .35; stroke-width: .6; }
-.ko.won.break { stroke: #3ee07a; }
-.ko.lost.break { stroke: #ff5a4e; }
-.ko-out { stroke: #5b6168; stroke-width: .7; stroke-linecap: round; }
-.pending { fill: none; stroke: var(--accent); stroke-width: .6; }
-.pending-cross { stroke: var(--accent); stroke-width: .45; }
+/* Kickouts: filled = MSP won it, ring = lost, so it reads without colour.
+   On a break the marker is smaller (pitch-view.js). All at least 3:1 on the turf. */
+.ko.won { fill: #0a5a28; }
+.ko.lost { fill: none; stroke: #a8140b; stroke-width: .9; }
+.ko.lost.break { stroke-width: .65; }
+.ko-out { stroke: #33383d; stroke-width: .7; stroke-linecap: butt; }
+.pending { fill: none; stroke: #141416; stroke-width: .6; }
+.pending-cross { stroke: #141416; stroke-width: .45; }
 .zone-count { fill: #fff; font-weight: 700; text-anchor: middle; dominant-baseline: middle; paint-order: stroke; stroke: rgba(0,0,0,.45); stroke-width: .6px; pointer-events: none; }
 .zone-count { font-size: 4.2px; }
 
@@ -327,6 +327,8 @@ textarea { font: inherit; font-size: 16px; width: 100%; padding: 10px; border: 1
 .pdf-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pdf-pages { flex: 1; min-height: 0; overflow: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; padding-bottom: env(safe-area-inset-bottom); outline: 0; }
 .pdf-pages canvas { display: block; width: 100%; height: auto; margin-bottom: 10px; background: #fff; }
+.pdf-pages:has(.tall) { text-align: center; }
+.pdf-pages canvas.tall { display: inline-block; margin: 10px 8px; vertical-align: top; }
 .pdf-pages p { padding: 24px; }
 
 /* Stats view: two columns on any iPad; each column is shrunk to fit the

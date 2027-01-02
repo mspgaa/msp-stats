@@ -54,8 +54,10 @@ npm test
 | `src/clock.js` | Match clock stored as timestamps (survives the app closing) | rarely |
 | `src/csv.js` | Export format for the laptop script | columns change (bump `DATA_FORMAT_VERSION`) |
 | `src/db.js` | Saves every event on the device the moment it's tapped (IndexedDB) | rarely |
+| `src/ui/store.js` | Keeps and retries anything that didn't save; one tab at a time on a match | rarely |
 | `src/ui/` | The screen: `app.js` (buttons and wiring), `pitch-view.js` (drawing), `styles.css` | the look or layout changes |
 | `tests/` | Unit tests for everything above except the screen | you change a stat |
+| `src/ui/layouts.js` | The two match screen versions: Next up (default) and Tabs (fallback) | Tabs is no longer needed |
 
 **The rule:** the event log is the only stored stats data. Score, stats and maps are rebuilt from it every time,
 so fixing or deleting an event fixes everything.

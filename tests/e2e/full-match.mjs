@@ -1,6 +1,6 @@
 // A full match (2 halves + extra time) driven through the real UI, then every
 // number checked against hand counts worked out in the comments.
-import { open, setupMatch, click, tapPitch, MIN, lineup, liveMeta } from './lib.mjs';
+import { OUT, open, setupMatch, click, tapPitch, MIN, lineup, liveMeta } from './lib.mjs';
 import { writeFileSync, readFileSync } from 'node:fs';
 import { execSync } from 'node:child_process';
 
@@ -11,7 +11,7 @@ const check = (what, got, want) => {
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}: ${JSON.stringify(got)}${ok ? '' : ` (want ${JSON.stringify(want)})`}`);
   if (!ok) fails.push(what);
 };
-const shot = async (dir) => page.screenshot({ path: `/tmp/sim-${dir}.png` });
+const shot = async (dir) => page.screenshot({ path: `${OUT}/sim-${dir}.png` });
 
 await setupMatch(page, { opp: null });
 const team = await lineup(page);
@@ -21,7 +21,10 @@ let elapsed = 0;
 const at = async (min) => { const ms = min * MIN; if (ms > elapsed) await page.clock.fastForward(ms - elapsed); elapsed = ms; };
 const closeSheetIfOpen = async () => { if (await page.locator('#sheet[open]').count()) await click(page, '#sheet [data-close]'); };
 
+// Next up may have opened a kickout tab: a logger taps back to Attack for anything else.
+const attackTab = () => click(page, '[data-mode="attack"]');
 async function shotEv(player, outcome, x, y, { free = false, scorer = null, cancel = false } = {}) {
+  await attackTab();
   if (player != null) await click(page, `[data-field-player="${player}"]`);
   if (x != null) await tapPitch(page, x, y);
   if (free) await page.locator('#fromFree').check();
@@ -33,7 +36,7 @@ async function shotEv(player, outcome, x, y, { free = false, scorer = null, canc
     else await click(page, '[data-scorer-skip]');
   }
 }
-async function toEv(kind, player) { await click(page, `[data-field-player="${player}"]`); await click(page, `[data-to="${kind}"]`); }
+async function toEv(kind, player) { await attackTab(); await click(page, `[data-field-player="${player}"]`); await click(page, `[data-to="${kind}"]`); }
 async function opp(kind, delta = 1) {
   await click(page, '#oppScoreBtn');
   await click(page, `#sheet [data-opp="${kind}"][data-delta="${delta}"]`);
@@ -46,6 +49,7 @@ async function ko(team, we, contest, x, y) {
   await click(page, '[data-mode="attack"]');
 }
 async function card(teamName, colour, player) {
+  await attackTab();
   await click(page, '[data-card-start]');
   if (teamName === 'theirs') await click(page, '[data-card-team="theirs"]');
   await click(page, `[data-card-colour="${colour}"]`);
@@ -53,6 +57,7 @@ async function card(teamName, colour, player) {
   await click(page, '[data-card-log]');
 }
 async function sub(on, off, blood = false) {
+  await attackTab();
   await click(page, '[data-sub-start]');
   await click(page, `[data-sub-on="${idOf(on)}"]`);
   if (blood) await page.locator('#bloodSub').check();
@@ -62,7 +67,7 @@ async function saveFile(kind) {
   await click(page, `[data-pick-file="${kind}"]`);
   await page.waitForSelector('[data-save-file]');
   const [dl] = await Promise.all([page.waitForEvent('download'), click(page, '[data-save-file]')]);
-  const path = `/tmp/sim-${kind}-${dl.suggestedFilename()}`;
+  const path = `${OUT}/sim-${kind}-${dl.suggestedFilename()}`;
   await dl.saveAs(path);
   return path;
 }
@@ -101,7 +106,7 @@ await at(31);
 // Reload mid-half: everything and the clock must come back.
 // A reload mid-match goes straight back to the live screen (auto-resume).
 await page.reload(); await page.waitForSelector('#live:not([hidden])');
-check('auto-resume banner', (await page.locator('#banner').textContent()).startsWith('Match reopened'), true);
+check('auto-resume banner', (await page.locator('#liveMsg').textContent()).startsWith('Match reopened'), true);
 check('clock after reload', await page.locator('#clockTime').textContent(), '4:00');
 check('score after reload', await page.locator('#scoreUs').textContent(), '1-06 (9)');
 await at(33); await shotEv(14, 'point', 40, 125);
@@ -135,7 +140,8 @@ await at(10); await shotEv(11, 'point', 35, 118);
 await at(12); await shotEv(10, 'point', 50, 121);
 await click(page, '#openEvents');
 await click(page, '#sheet .ev-row >> nth=0'); // newest first
-await click(page, '#sheet [data-delete]');
+await click(page, '#sheet [data-delete]'); // back to the list
+await click(page, '#sheet [data-close]');
 await at(15); await ko('theirs', true, 'break', 50, 75);
 await at(20); await ko('ours', true, 'break', 45, 75);
 await at(25); await opp('two_point');
@@ -161,7 +167,7 @@ await click(page, '#viewToggle');
 await page.waitForTimeout(400);
 await shot('stats-view');
 const statsText = await page.locator('#statsView').innerText();
-writeFileSync('/tmp/sim-statsview.txt', statsText);
+writeFileSync(OUT + '/sim-statsview.txt', statsText);
 const scroll = await page.evaluate(() => [document.documentElement.scrollHeight, innerHeight, document.querySelector('#statsView').scrollHeight, document.querySelector('#statsView').clientHeight]);
 check('stats view does not scroll', scroll[0] <= scroll[1] && scroll[2] <= scroll[3] + 1, true);
 await click(page, '#viewToggle');
@@ -175,26 +181,26 @@ await page.waitForSelector('#home:not([hidden])');
 // ---------- hand counts ----------
 check('scoreboard us', await page.locator('.mr-score').first().innerText(), '2-11 (17)\n1-04 (7)');
 const { meta, log } = await liveMeta(page);
-writeFileSync('/tmp/sim-match.json', JSON.stringify({ meta, log }, null, 1));
-check('played half lengths (min)', Object.values(meta.clock.played).map((v) => v / MIN), [36, 35, 10.5, 10]);
+writeFileSync(OUT + '/sim-match.json', JSON.stringify({ meta, log }, null, 1));
+check('played half lengths (min)', Object.values(meta.clock.played).map((v) => Math.round(v / MIN * 10) / 10), [36, 35, 10.5, 10]);
 check('status', meta.status, 'finished');
 
-execSync(`cd /tmp && rm -rf simzip && mkdir simzip && cd simzip && unzip -q ${zipPath}`);
-const csvFile = execSync('ls /tmp/simzip/*.csv').toString().trim();
-writeFileSync('/tmp/sim-ft.txt', execSync(`pdftotext -layout ${ftPdf} -`).toString());
-writeFileSync('/tmp/sim-ht.txt', execSync(`pdftotext -layout ${htPdf} -`).toString());
+execSync(`cd ${OUT} && rm -rf simzip && mkdir simzip && cd simzip && unzip -q ${zipPath}`);
+const csvFile = execSync(`ls ${OUT}/simzip/*.csv`).toString().trim();
+writeFileSync(OUT + '/sim-ft.txt', execSync(`pdftotext -layout ${ftPdf} -`).toString());
+writeFileSync(OUT + '/sim-ht.txt', execSync(`pdftotext -layout ${htPdf} -`).toString());
 {
   const rows = readFileSync(csvFile, 'utf8').trim().split('\n').map((l) => l.split(','));
   const h = rows[0]; const col = (r, k) => r[h.indexOf(k)];
   const ev = rows.slice(1);
   check('opp scores stored as theirs', [...new Set(ev.filter((r) => col(r, 'event_type') === 'opp_score').map((r) => col(r, 'team')))], ['theirs']);
   check('every kickout has a spot (nudge never eats a tap)', ev.filter((r) => col(r, 'event_type') === 'kickout' && col(r, 'x') === '').length, 0);
-  check('deleted rows kept', ev.filter((r) => col(r, 'deleted') === '1').length, 3);
+  check('deleted rows kept', ev.filter((r) => col(r, 'deleted') === '1').length, 4); // one is their point, taken off
 }
-await page.screenshot({ path: '/tmp/sim-home.png' });
-await click(page, '[data-past]'); await page.waitForTimeout(300); await page.screenshot({ path: '/tmp/sim-past.png' });
+await page.screenshot({ path: OUT + '/sim-home.png' });
+await click(page, '[data-past]'); await page.waitForTimeout(300); await page.screenshot({ path: OUT + '/sim-past.png' });
 await click(page, '#sheet [data-close]');
-await click(page, '#goSeason'); await page.waitForTimeout(300); await page.screenshot({ path: '/tmp/sim-season.png' });
+await click(page, '#goSeason'); await page.waitForTimeout(300); await page.screenshot({ path: OUT + '/sim-season.png' });
 console.log('csv', csvFile, 'errors', errors.filter((e) => !e.includes('Offline copy')));
 console.log(fails.length ? `${fails.length} FAILED: ${fails.join('; ')}` : 'ALL OK');
 await browser.close();

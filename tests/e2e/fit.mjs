@@ -1,5 +1,6 @@
 // Every screen must fit without scrolling. Usage: node tests/e2e/fit.mjs [WxHxSAFE]
 // Default 1180x688x20 = JJ's iPad in Safari with the tab bar. Also try 1180x747x0, 1180x796x20 (Home Screen app).
+import { BASE, OUT } from './lib.mjs';
 import { createRequire } from 'node:module';
 const { chromium } = createRequire(import.meta.url)('playwright');
 const [W, H, SAFE] = (process.argv[2] || '1180x688x20').split('x').map(Number);
@@ -11,7 +12,7 @@ const errors = []; page.on('pageerror', (e) => errors.push(String(e)));
 const start = Date.parse('2026-12-10T19:30:00Z');
 await page.clock.install({ time: start }); await page.clock.pauseAt(start);
 await page.addInitScript((s) => { document.addEventListener('DOMContentLoaded', () => document.documentElement.style.setProperty('--safe-b', `${s}px`)); }, SAFE);
-await page.goto('http://localhost:8000/'); await page.waitForSelector('#home:not([hidden])');
+await page.goto(BASE); await page.waitForSelector('#home:not([hidden])');
 const click = (s) => page.locator(s).first().click();
 let failed = 0;
 const report = async (name) => {
@@ -58,7 +59,8 @@ const box = await page.locator('#pitch svg').boundingBox();
 await page.mouse.click(box.x + box.width * 0.8, box.y + box.height * 0.3);
 await report('live-spot');
 await click('[data-field-player="14"]'); await click('[data-attack="point"]');
-await report('live-event');
+await report('live-event'); // Next up: their kickout tab is open
+await click('[data-mode="attack"]');
 await click('[data-sub-start]'); await report('live-sub'); await click('[data-sub-cancel]');
 await click('[data-mode="ours"]'); await report('live-ko'); await click('[data-mode="attack"]');
 await click('[data-card-start]'); await report('card-sheet'); await click('#sheet [data-close]');
@@ -66,9 +68,10 @@ await click('#oppScoreBtn'); await page.waitForSelector('[data-mode="oppshot"].o
 await page.mouse.click(box.x + box.width * 0.2, box.y + box.height * 0.5); await click('[data-oppshot="wide"]'); await report('live-oppshot-logged'); await click('[data-mode="attack"]');
 await click('#clockAdjust'); await report('clock-sheet'); await click('#sheet [data-close]');
 await click('#openEvents'); await report('events-sheet'); await click('#sheet [data-close]');
-await click('#openHelp'); await report('help-sheet'); await page.screenshot({ path: '/tmp/help.png' }); await click('#sheet [data-close]');
+await click('#openHelp'); await report('help-sheet'); await page.screenshot({ path: OUT + '/help.png' }); await click('#sheet [data-close]');
 await click('#openExport'); await report('export-sheet'); await click('#sheet [data-close]');
 await click('#nextHalf'); await report('half-sheet'); await click('#sheet [data-close]');
+await click('#openHelp'); await click('#sheet [data-open-layout]'); await report('layout-sheet'); await click('#sheet [data-close]');
 await click('#viewToggle'); await page.waitForTimeout(300); await report('stats');
 console.log(errors);
 console.log(failed ? 'FAILED' : 'ALL OK');

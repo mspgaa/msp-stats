@@ -23,7 +23,7 @@ def ev(**kw):
 
 def matches_df():
     return pd.DataFrame([{"match_id": "m1", "date": pd.Timestamp("2027-03-01"), "opposition": "X",
-                          "competition": "League", "pitch_m": PITCH}])
+                          "competition": "League", "pitch_m": PITCH, "tracked": {"turnovers": True}, "unreliable": {}}])
 
 
 def test_shot_zone_bands_and_sides():
@@ -109,12 +109,12 @@ def test_turnover_how_by_match_keeps_lost_and_won_apart():
     assert none["Own error"] == 0
 
 
-def write_export(folder, name, version, rows, exported_at="2027-03-01T18:00:00Z"):
-    base = {"data_format_version": version, "match_id": name, "deleted": 0, "unreliable": 0}
+def write_export(folder, name, version, rows, exported_at="2027-03-01T18:00:00Z", **head):
+    base = {"data_format_version": version, "match_id": name, "deleted": 0, "unreliable": 0, "half": 1, "match_time_s": 60}
     rows = [{**ev(), **base, "event_id": f"e{i}", **r} for i, r in enumerate(rows)]
     pd.DataFrame(rows).to_csv(folder / f"{name}_events.csv", index=False)
     header = {"match_id": name, "date": "2027-03-01", "opposition": "X", "data_format_version": version,
-              "pitch_m": PITCH, "exported_at": exported_at}
+              "pitch_m": PITCH, "exported_at": exported_at, **head}
     (folder / f"{name}_header.json").write_text(json.dumps(header))
 
 
@@ -150,7 +150,9 @@ def test_unknown_version_is_skipped_with_a_warning(tmp_path):
 def test_not_confident_opposition_shots_still_count_on_the_scoreboard(tmp_path):
     opp = {"event_type": "opp_shot", "team": "theirs", "player_id": None, "y": 12.0, "unreliable": 1}
     write_export(tmp_path, "m1", 8, [{}, {**opp, "outcome": "goal"}, {**opp, "outcome": "wide"}])
-    matches, events, _ = stats.load_folder(tmp_path, include_unreliable=False)
+    matches, events, _ = stats.load_folder(tmp_path)
+    assert stats.attack_funnel(events, matches).iloc[0].their_total == 3
+    events = stats.drop_unreliable(events)
     assert stats.attack_funnel(events, matches).iloc[0].their_total == 3
     assert not (events["event_type"] == "opp_shot").any()
 
@@ -164,3 +166,137 @@ def test_end_to_end_on_app_export(tmp_path):
     import season
     assert season.main([str(tmp_path)]) == 0
     assert (tmp_path / "season-report" / "season_report.pdf").stat().st_size > 10_000
+
+
+# ---------- "not confident" flags ----------
+
+def flag(rows, *flags):
+    """Rows as the app writes them with these stats flagged in the 2nd half."""
+    out = []
+    for r in rows:
+        shot = r["event_type"] == "attack" and r["outcome"] != "turnover"
+        feeds = {"attack": ["attacks", "shots"] if shot else ["attacks"], "turnover": ["turnovers"], "card": ["cards"], "opp_shot": ["opp_shots"],
+                 "kickout": [f"kickouts_{r['team']}"]}.get(r["event_type"], [])
+        out.append({**r, "unreliable": int(r["half"] == 2 and bool(set(feeds) & set(flags)))})
+    m = matches_df()
+    m.at[0, "unreliable"] = {f: [2] for f in flags}
+    return pd.DataFrame(out), m
+
+
+BOTH_HALVES = [ev(half=1, outcome="point"), ev(half=1, outcome="turnover"), ev(half=2, outcome="goal"), ev(half=2, outcome="wide"),
+               ev(half=2, outcome="turnover"), ev(half=2, event_type="opp_shot", team="theirs", outcome="two_point", y=20.0),
+               ev(half=1, event_type="opp_score", team="theirs", outcome="point", delta=1),
+               ev(half=2, event_type="turnover", outcome="won"), ev(half=2, event_type="card", outcome="yellow"),
+               ev(half=2, event_type="kickout", outcome="won_clean"), ev(half=2, event_type="kickout", team="theirs", outcome="won_clean")]
+
+
+@pytest.mark.parametrize("flags", [["attacks"], ["shots"], ["kickouts_ours"], ["kickouts_theirs"], ["opp_shots"], ["turnovers"], ["cards"],
+                                   ["attacks", "shots", "opp_shots"]])
+def test_no_flag_changes_the_result(flags):
+    f = stats.attack_funnel(*flag(BOTH_HALVES, *flags)).iloc[0]
+    assert (f.our_total, f.their_total) == (4, 3)
+    if {"attacks", "shots"} & set(flags):  # the whole half goes, so the rates stay fair
+        assert (f.attacks, f.shots, f.turnovers, f.conversion, f.note) == (2, 1, 1, 0.5, "1st half only")
+    else:
+        assert (f.attacks, f.shots, f.turnovers, f.note) == (5, 3, 2, "")
+
+
+def test_every_half_flagged_leaves_no_rate_but_keeps_the_result():
+    events, m = flag(BOTH_HALVES, "attacks")
+    m.at[0, "unreliable"] = {"attacks": [1, 2]}
+    f = stats.attack_funnel(events, m).iloc[0]
+    assert (f.attacks, f.note, f.our_total) == (0, "not confident", 4) and math.isnan(f.conversion)
+    assert stats.attack_funnel(events, m, include_unreliable=True).iloc[0].attacks == 5
+
+
+# ---------- players ----------
+
+def test_finishing_verdict_needs_enough_shots_and_a_gap_beyond_luck():
+    def shooter(pid, goals, wides):
+        return [ev(player_id=pid, player_name=pid, outcome="goal")] * goals + [ev(player_id=pid, player_name=pid, outcome="wide")] * wides
+    rows = shooter("hot", 16, 0) + shooter("cold", 0, 16) + shooter("even", 8, 8) + shooter("few", 5, 0) + shooter("fewer", 1, 1)
+    shots = stats.shots_table(pd.DataFrame(rows), matches_df())
+    p = stats.player_finishing(stats.add_expected_points(shots, stats.zone_rates(shots)))
+    assert p["player_id"].tolist() == ["hot", "even", "cold", "few", "fewer"]  # under 15 shots: always last
+    assert p["verdict"].tolist() == ["above", "", "below", "", ""]
+    assert p["low_n"].tolist() == [False, False, False, True, True]
+
+
+def lineup(**ids):
+    return {"lineup": [{"playerId": i, "name": n} for i, n in ids.items()]}
+
+
+def test_same_player_is_linked_by_id_then_by_name():
+    person = stats.link_players([lineup(a="Sean  Ryan", b="Cian Daly"), lineup(x="sean ryan", b="Cian O Daly"), lineup(y="Cian O Daly")])
+    assert person == {"a": "a", "b": "b", "x": "a", "y": "b"}
+
+
+def test_two_players_with_one_name_are_never_joined():
+    person = stats.link_players([lineup(a="John Ryan"), lineup(b="John Ryan", c="John Ryan"), lineup(d="", e="")])
+    assert len(set(person.values())) == 5
+    # a renamed player and his old name in the same team list are two people
+    assert stats.link_players([lineup(a="Sean Ryan"), lineup(a="John Ryan", b="Sean Ryan")]) == {"a": "a", "b": "b"}
+
+
+def test_linked_ids_reach_events_and_team_lists(tmp_path):
+    for name, pid, day in [("m1", "old", "01"), ("m2", "new", "08")]:
+        write_export(tmp_path, name, 8, [{"player_id": pid}], date=f"2027-03-{day}", lineup=[{"playerId": pid, "name": "A"}])
+    matches, events, _ = stats.load_folder(tmp_path)
+    assert events["player_id"].tolist() == ["old", "old"]
+    assert [m["lineup"][0]["playerId"] for m in matches["header"]] == ["old", "old"]
+
+
+# ---------- shot choice, turnovers ----------
+
+def test_shot_choice_compares_last_matches_with_the_ones_before():
+    m = pd.DataFrame([{"match_id": f"m{i}", "date": pd.Timestamp(2027, 3, i), "pitch_m": PITCH} for i in range(1, 5)])
+    rows = [ev(match_id="m1"), ev(match_id="m2", outcome="wide"), ev(match_id="m3", y=95.0, outcome="two_point"), ev(match_id="m4"),
+            ev(match_id="m4", from_free=1)]
+    t, before, last = stats.shot_choice(stats.shots_table(pd.DataFrame(rows), m), m)
+    t = t.set_index(["band", "side"])
+    assert (before, last) == (2, 2)
+    close, far = t.loc[("0-20m", "centre")], t.loc[("40m+", "centre")]
+    assert (close.shots_before, close.share_before, close.pts_per_shot_before) == (2, 1.0, 0.5)
+    assert (close.shots_last, close.share_last, far.share_last, far.pts_per_shot_last) == (1, 0.5, 0.5, 2.0)  # the free is not counted
+    assert stats.shot_choice(stats.shots_table(pd.DataFrame(rows[:3]), m), m)[0].empty
+
+
+def test_turnovers_not_tracked_are_blank_not_zero():
+    m = matches_df()
+    m.at[0, "tracked"] = {"turnovers": False}
+    lost = stats.turnover_how_by_match(pd.DataFrame([ev(outcome="turnover", turnover_how="free")]), m, "lost").iloc[0]
+    assert pd.isna(lost["Free given away"]) and pd.isna(lost["Own error"])
+
+
+# ---------- files that can't be used ----------
+
+def test_missing_and_empty_folder_say_so(tmp_path):
+    for path, words in [(tmp_path / "nope", "does not exist"), (tmp_path, "No match files")]:
+        matches, events, problems = stats.load_folder(path)
+        assert matches.empty and events.empty and words in problems[0]
+
+
+def test_bad_files_are_named_and_the_rest_still_load(tmp_path):
+    write_export(tmp_path, "good", 8, [{}])
+    write_export(tmp_path, "nothing", 8, [{"deleted": 1}], opposition="Casey")
+    (tmp_path / "broken.zip").write_bytes(b"PK junk")
+    (tmp_path / "team.csv").write_text("name,number\nA,1\n")
+    (tmp_path / "other.json").write_text("[]")
+    matches, events, problems = stats.load_folder(tmp_path)
+    assert list(matches["match_id"]) == ["good"] and len(events) == 1
+    text = "\n".join(problems)
+    for part in ["broken.zip", "team.csv", "other.json", "Casey 2027-03-01: no events"]:
+        assert part in text
+    assert len(problems) == 4
+
+
+def test_blank_date_is_placed_by_when_the_match_was_made(tmp_path):
+    write_export(tmp_path, "m1", 8, [{}], date="2027-03-01")
+    write_export(tmp_path, "m2", 8, [{}], date="", created_at="2027-03-05T10:00:00Z")
+    write_export(tmp_path, "m3", 8, [{}], date="2027-03-09")
+    matches, _, problems = stats.load_folder(tmp_path)
+    assert list(matches["match_id"]) == ["m1", "m2", "m3"] and "no date" in problems[0]
+
+
+def test_slug_is_safe_in_a_file_name():
+    assert stats.slug("Fr. Casey's / St. Pat's") == "fr-casey-s-st-pat-s"

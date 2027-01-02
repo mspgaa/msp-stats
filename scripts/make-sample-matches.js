@@ -158,6 +158,9 @@ for (let m = 0; m < nMatches; m++) {
   if (firstOpp) add(firstOpp.half, firstOpp.timeMs / 1000 + 4, { type: 'opp_score', outcome: 'point', team: 'theirs', delta: -1 });
   if (firstOpp) add(firstOpp.half, firstOpp.timeMs / 1000 + 6, { type: 'opp_score', outcome: 'point', team: 'theirs', delta: 1 });
 
+  // Tapped in time order, like a real match (the app keeps events in tap order).
+  log.sort((a, b) => a.half - b.half || a.timeMs - b.timeMs || a.seq - b.seq).forEach((ev, i) => { ev.seq = i + 1; });
+
   const unreliable = m === 4 ? { kickouts_theirs: [2] } : {};
   const meta = {
     id: matchId, opposition, date: date.toISOString().slice(0, 10), venue: m % 2 ? 'Away' : 'Mick Neville Park',

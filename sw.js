@@ -8,7 +8,7 @@
 // VERSION is a hash of every file below. `npm run sw` recomputes it; the
 // tests fail if you forget, so the iPad can never keep a stale copy.
 
-const VERSION = 'v-8f6784ec9d7c';
+const VERSION = 'v-ef31520d8ad1';
 const CACHE = `msp-stats-${VERSION}`;
 
 // Every file the app needs, relative to this file. Kept in step by a test.
@@ -21,6 +21,7 @@ const FILES = [
   'icons/icon-192.png',
   'icons/icon-512.png',
   'icons/icon-maskable-512.png',
+  'src/backup.js',
   'src/clock.js',
   'src/config.js',
   'src/csv.js',
@@ -33,8 +34,11 @@ const FILES = [
   'src/pitch.js',
   'src/placeholder-squad.js',
   'src/preloaded-lists.js',
+  'src/report/pdf-kit.js',
+  'src/report/pdf-phone.js',
   'src/report/pdf.js',
   'src/report/report-data.js',
+  'src/reopen.js',
   'src/squad.js',
   'src/stats/attacks.js',
   'src/stats/cards.js',
@@ -43,13 +47,16 @@ const FILES = [
   'src/stats/players.js',
   'src/stats/score.js',
   'src/stats/season.js',
+  'src/stats/season-detail.js',
   'src/stats/shots.js',
   'src/stats/timeline.js',
+  'src/stats/trusted.js',
   'src/stats/turnovers.js',
   'src/stats/opp-shots.js',
   'src/stats/chains.js',
   'src/stats/util.js',
   'src/ui/app.js',
+  'src/ui/layouts.js',
   'src/ui/look.css',
   'src/ui/menu-pages.css',
   'src/ui/menu-pages.js',
@@ -57,6 +64,8 @@ const FILES = [
   'src/ui/motion.js',
   'src/ui/pdf-view.js',
   'src/ui/pitch-view.js',
+  'src/ui/store.js',
+  'src/ui/season-pages.js',
   'src/ui/styles.css',
   'src/ui/timeline-view.js',
   'src/update.js',

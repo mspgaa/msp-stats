@@ -15,7 +15,7 @@ export const CONFIG = Object.freeze({
   DATA_FORMAT_VERSION: 8,
 
   // The app's own version, shown on the menu and written into every match file.
-  APP_VERSION: '1.1 alpha',
+  APP_VERSION: '1.2 alpha',
 
   // Our team's name, shown everywhere instead of "us".
   TEAM_NAME: 'MSP',
@@ -59,6 +59,8 @@ export const CONFIG = Object.freeze({
   TO_HOW_WINDOW_MS: 10000,
   // Attack chains: the "who won the throw-in?" buttons stay for this much of each half.
   THROW_IN_WINDOW_MS: 30000,
+  // Logged with no spot: how long the next pitch tap fills it in.
+  SPOT_WINDOW_MS: 15000,
   // Two taps on the same logging button within this time log once.
   DOUBLE_TAP_MS: 700,
   // A shot spot further than this from the goal being attacked is in the wrong

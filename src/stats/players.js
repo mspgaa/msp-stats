@@ -6,6 +6,7 @@ import { activeEvents, sortEvents } from '../log.js';
 import { isScore, isShot, outcomeDef } from '../events.js';
 import { kickoutZone, ZONE_DEPTHS } from '../pitch.js';
 import { positionTags, sortSquad, startingSlots } from '../squad.js';
+import { eventUnreliable } from '../flags.js';
 import { ratio } from './util.js';
 
 const nameKey = (name) => String(name ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
@@ -79,7 +80,20 @@ function playerMatch(id, { meta, log }, cfg) {
     lost: [...inAttack, ...mine.filter((ev) => ev.type === 'turnover' && ev.outcome === 'lost')],
     cards: mine.filter((ev) => ev.type === 'card').map((ev) => ev.outcome),
     kickouts: kicks,
+    // "Not confident" ones stay in the score, but not in the percentages.
+    sure: (ev) => !eventUnreliable(ev, meta.unreliable),
   };
+}
+
+// How many halves a "not confident" flag took out of a player's percentages.
+function leftOut(rows, k) {
+  const left = { matches: 0, halves: 0 };
+  for (const r of rows) {
+    const bad = r[k].filter((ev) => !r.sure(ev));
+    if (bad.length && bad.length === r[k].length) left.matches += 1;
+    else left.halves += new Set(bad.map((ev) => ev.half)).size;
+  }
+  return left;
 }
 
 function countHow(events) {
@@ -95,13 +109,15 @@ export function playerProfile(player, matches, cfg = CONFIG) {
   const rows = matches.map((m) => playerMatch(player.id, m, cfg)).filter(Boolean)
     .sort((a, b) => String(b.date ?? '').localeCompare(String(a.date ?? '')));
   const all = (k) => rows.flatMap((r) => r[k]);
+  const sure = (k, list = rows) => list.flatMap((r) => r[k].filter(r.sure));
   const shots = all('shots');
+  const perGame = (list) => (list.length ? Math.round((list.reduce((n, r) => n + r.score.total, 0) / list.length) * 10) / 10 : null);
   const score = emptyScore();
   const play = emptyScore();
   const free = emptyScore();
   for (const ev of shots.filter(isScore)) { addScore(score, ev, cfg); addScore(ev.fromFree ? free : play, ev, cfg); }
   const accuracy = (list) => ratio(list.filter(isScore).length, list.length);
-  const kos = all('kickouts');
+  const kos = sure('kickouts');
   const won = all('won');
   const lost = all('lost');
   const cards = all('cards');
@@ -111,13 +127,17 @@ export function playerProfile(player, matches, cfg = CONFIG) {
     games: rows.length,
     started: rows.filter((r) => r.started).length,
     score, play, free,
-    shooting: accuracy(shots),
-    shots: shots.map((ev) => ({ ...ev, scored: isScore(ev) })),
+    perGame: perGame(rows),
+    shooting: accuracy(sure('shots')),
+    shots: sure('shots').map((ev) => ({ ...ev, scored: isScore(ev) })),
     turnovers: {
       tracked, won: won.length, lost: lost.length,
       wonPerGame: tracked ? Math.round((won.length / tracked) * 10) / 10 : null,
       wonHow: countHow(won), lostHow: countHow(lost),
     },
+    left: { shots: leftOut(rows, 'shots'), kickouts: leftOut(rows, 'kickouts') },
+    // Their own last 3 games, only when there are earlier ones to compare with.
+    last: rows.length > 3 ? { perGame: perGame(rows.slice(0, 3)), shooting: accuracy(sure('shots', rows.slice(0, 3))), kickouts: kept(sure('kickouts', rows.slice(0, 3))) } : null,
     cards: { yellow: cards.filter((c) => c === 'yellow').length, black: cards.filter((c) => c === 'black').length, red: cards.filter((c) => c === 'red').length },
     kickouts: {
       all: kept(kos),

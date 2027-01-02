@@ -34,6 +34,18 @@ export function beyondTwoPointArc(x, y, cfg = CONFIG) {
   return distanceToGoal(x, y, cfg) >= cfg.TWO_POINT_ARC_M;
 }
 
+// Does the spot fit the score? A 2-pointer inside the arc, or a point from play
+// outside it, is probably a wrong button or a wrong spot. Only ever asked,
+// never changed. Spots within a metre of the arc are too close to call.
+export function arcDoubt(ev, cfg = CONFIG) {
+  if (ev.x == null || (ev.type !== 'attack' && ev.type !== 'opp_shot')) return null;
+  const { lengthM, widthM } = cfg.PITCH;
+  const m = ev.type === 'opp_shot' ? distanceToGoal(widthM - ev.x, lengthM - ev.y, cfg) : distanceToGoal(ev.x, ev.y, cfg);
+  if (ev.outcome === 'two_point' && m < cfg.TWO_POINT_ARC_M - 1) return 'Inside the arc?';
+  if (ev.outcome === 'point' && !ev.fromFree && m > cfg.TWO_POINT_ARC_M + 1) return 'Outside the arc?';
+  return null;
+}
+
 // A shot spot tapped at the wrong end (JJ, 2026-12-14). team 'ours' shoots at
 // y = length, 'theirs' at y = 0. A spot more than SHOT_MAX_M from that end line
 // is in the shooter's own half: nobody shoots from there, so the logger tapped

@@ -1,4 +1,4 @@
-import { open, setupMatch, click, tapPitch, MIN } from './lib.mjs';
+import { OUT, open, setupMatch, click, tapPitch, MIN } from './lib.mjs';
 const { browser, ctx, page, errors } = await open({ sw: 'allow' });
 await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
 await page.reload(); await page.waitForSelector('#home:not([hidden])');
@@ -13,6 +13,6 @@ await click(page, '[data-field-player="14"]'); await tapPitch(page, 40, 125); aw
 await click(page, '#openExport'); await click(page, '[data-pick-file="full"]');
 await page.waitForSelector('[data-save-file]', { timeout: 10000 });
 const [dl] = await Promise.all([page.waitForEvent('download'), click(page, '[data-save-file]')]);
-await dl.saveAs('/tmp/offline-ft.pdf');
+await dl.saveAs(OUT + '/offline-ft.pdf');
 console.log('offline PDF ok; errors:', errors.filter((e) => !/ERR_INTERNET_DISCONNECTED/.test(e)));
 await browser.close();

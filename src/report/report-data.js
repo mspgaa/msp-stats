@@ -6,7 +6,8 @@ import { activeEvents, filterByHalf, sortEvents } from '../log.js';
 import { outcomeDef } from '../events.js';
 import { halfLabel, matchMinute, matchMs } from '../clock.js';
 import { matchSummary, formatScore, shotList, mirrored, oppShotScored } from '../stats/index.js';
-import { lineupEntry, shortName } from '../squad.js';
+import { lineupEntry, shortName, shortTeam } from '../squad.js';
+import { flagSummary } from '../flags.js';
 import { kickoutSummary } from '../stats/kickouts.js';
 import { cardState, menAt } from '../stats/cards.js';
 import { kickoutZone, distanceToGoal, beyondTwoPointArc } from '../pitch.js';
@@ -37,6 +38,40 @@ export function scorers(log, lineup = [], cfg = CONFIG) {
     .sort((a, b) => b.total - a.total || b.goals - a.goals);
 }
 
+// "2027-03-20" -> "20 Mar 2027". Anything else is shown as typed.
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+export function reportDate(iso) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso ?? '');
+  return m && MONTHS[m[2] - 1] ? `${Number(m[3])} ${MONTHS[m[2] - 1]} ${m[1]}` : (iso ?? '');
+}
+
+const halfShort = (h) => halfLabel(h).replace(' half', '');
+
+// "Not confident: Shots (1st, 2nd)" for the halves in this report, or ''.
+// A note on the data for the reader, not a comment on the match.
+export function notConfident(unreliable, halves) {
+  const inReport = Object.fromEntries(Object.entries(unreliable ?? {}).map(([id, hs]) => [id, hs.filter((h) => halves.includes(h))]));
+  const s = flagSummary(inReport, halfShort);
+  return s ? `Not confident: ${s}` : '';
+}
+
+// The four figures on the full-time summary: one text per half + the total.
+// Stats that weren't tracked are left out.
+export function summaryFigures(log, tracked = {}, halves = [1, 2], them = 'Opposition', cfg = CONFIG) {
+  const frac = (r) => (r.d ? `${r.n}/${r.d}` : '-');
+  const totalText = (r) => `Total ${frac(r)}${r.pct == null ? '' : ` (${r.pct}%)`}`;
+  const out = [];
+  const add = (label, f) => out.push({ label, halves: halves.map((h) => frac(f(h))), total: totalText(f('all')) });
+  add('Shots scored', (h) => shootingProfile(log, h, cfg).accuracy);
+  if (tracked.kickouts_ours !== false) add('Own kickouts kept', (h) => kickoutSummary(log, 'ours', h, cfg).kept);
+  if (tracked.kickouts_theirs !== false) add(`${them} kickouts we won`, (h) => kickoutSummary(log, 'theirs', h, cfg).weWon);
+  if (tracked.turnovers) {
+    const text = (h) => { const e = filterByHalf(activeEvents(log), h); return `${turnoversWon(e).length} v ${turnoversLost(e).length}`; };
+    out.push({ label: 'Turnovers won v lost', halves: halves.map(text), total: `Total ${text('all')}` });
+  }
+  return out;
+}
+
 // stage: 'half' (half-time report) or 'full'.
 export function buildReport(meta, log, stage, cfg = CONFIG) {
   const used = new Set(activeEvents(log).map((e) => e.half));
@@ -46,18 +81,22 @@ export function buildReport(meta, log, stage, cfg = CONFIG) {
   const total = matchSummary(log, meta.tracked, stage === 'half' ? 1 : 'all', cfg);
   const scope = stage === 'half' ? filterByHalf(log, 1) : log;
 
-  const subs = sortEvents(activeEvents(log)).filter((e) => e.type === 'sub').map((e) => {
+  const subs = sortEvents(activeEvents(log)).filter((e) => e.type === 'sub' && halves.includes(e.half)).map((e) => {
     const on = lineupEntry(meta.lineup, e.player);
     const off = lineupEntry(meta.lineup, e.offPlayer);
-    return `${halfLabel(e.half).replace(' half', '')} ${matchMinute(e.timeMs)}'  ${on ? shortName(on.name) : `#${e.player}`} on for ${off ? shortName(off.name) : `#${e.offPlayer}`}${e.outcome === 'blood' ? ' (blood)' : ''}`;
+    return `${halfShort(e.half)} ${matchMinute(e.timeMs)}'  ${on ? shortName(on.name) : `#${e.player}`} on for ${off ? shortName(off.name) : `#${e.offPlayer}`}${e.outcome === 'blood' ? ' (blood)' : ''}`;
   });
 
   return {
     us: cfg.TEAM_NAME,
     them: meta.opposition || 'Opposition',
+    themShort: shortTeam(meta.opposition || 'Opposition'),
+    halves,
+    notConfident: notConfident(meta.unreliable, halves),
     colours: meta.colours ?? { us: cfg.TEAM_COLOURS, them: cfg.OPP_COLOURS },
     title: `${cfg.TEAM_NAME} v ${meta.opposition || 'Opposition'}`,
-    subtitle: [meta.competition, meta.venue, meta.date].filter(Boolean).join(' · '),
+    subtitle: [meta.competition, meta.venue, reportDate(meta.date)].filter(Boolean).join(' · '),
+    subtitleShort: [reportDate(meta.date), meta.competition].filter(Boolean).join(' · '),
     stage: stage === 'half' ? 'Half time' : 'Full time',
     score: { us: formatScore(total.score.us), them: formatScore(total.score.them) },
     cols,
@@ -75,7 +114,7 @@ export function buildReport(meta, log, stage, cfg = CONFIG) {
 
 // ---------- page 1: kickouts ----------
 
-// Who won the ball from restarts, both teams' point of view.
+// Who won the ball from kickouts, both teams' point of view.
 export function kickoutBattle(log, half = 'all', cfg = CONFIG) {
   const ours = kickoutSummary(log, 'ours', half, cfg);
   const theirs = kickoutSummary(log, 'theirs', half, cfg);
@@ -118,10 +157,12 @@ function profileOf(shots, cfg) {
   const scored = (ev) => !!kindOf(ev);
   const pts = (ev) => { const k = kindOf(ev); return k ? cfg.SCORE_VALUES[k] : 0; };
   const placed = shots.filter((s) => s.x != null);
-  const outside = placed.filter((s) => beyondTwoPointArc(s.x, s.y, cfg));
-  const inside = placed.filter((s) => !beyondTwoPointArc(s.x, s.y, cfg));
-  const band = (label, lo, hi) => {
-    const b = placed.filter((s) => { const d = distanceToGoal(s.x, s.y, cfg); return d >= lo && d < hi; });
+  // A 2-pointer was from beyond the arc whatever the tapped spot says (or if
+  // there is no spot). One pair of sets for every figure, so they always agree.
+  const isOutside = (s) => s.outcome === 'two_point' || (s.x != null && beyondTwoPointArc(s.x, s.y, cfg));
+  const outside = shots.filter(isOutside);
+  const inside = placed.filter((s) => !isOutside(s));
+  const band = (label, b) => {
     return { label, ...ratio(b.filter(scored).length, b.length), points: b.reduce((t, s) => t + pts(s), 0) };
   };
   const points = shots.reduce((t, s) => t + pts(s), 0);
@@ -141,7 +182,11 @@ function profileOf(shots, cfg) {
     blocked: count('blocked'),
     fromPlay: ratio(shots.filter((s) => !s.fromFree && scored(s)).length, shots.filter((s) => !s.fromFree).length),
     fromFree: ratio(shots.filter((s) => s.fromFree && scored(s)).length, shots.filter((s) => s.fromFree).length),
-    bands: [band('Inside 20 m', 0, 20), band('20 to 40 m', 20, cfg.TWO_POINT_ARC_M), band('Beyond 40 m', cfg.TWO_POINT_ARC_M, Infinity)],
+    bands: [
+      band('Inside 20 m', inside.filter((s) => distanceToGoal(s.x, s.y, cfg) < 20)),
+      band(`20 to ${cfg.TWO_POINT_ARC_M} m`, inside.filter((s) => distanceToGoal(s.x, s.y, cfg) >= 20)),
+      band(`Beyond ${cfg.TWO_POINT_ARC_M} m`, outside),
+    ],
   };
 }
 
@@ -157,28 +202,33 @@ export function momentum(log, cfg = CONFIG, played = {}) {
   for (let h = 1; h <= lastHalf; h++) {
     offset[h] = t;
     const latest = Math.max(0, ...events.filter((e) => e.half === h).map((e) => e.timeMs));
-    t += played?.[h] ?? Math.max(halfLengthMs(h, cfg), latest);
+    // Never shorter than its last event, so the line stays inside the chart.
+    t += Math.max(played?.[h] ?? halfLengthMs(h, cfg), latest);
   }
   const at = (e) => offset[e.half] + e.timeMs;
   const us = [{ t: 0, pts: 0 }];
   const them = [{ t: 0, pts: 0 }];
   const big = [];
-  let u = 0;
-  let o = 0;
+  // Goals and points apart, so the running score reads like a real one.
+  const run = { us: { goals: 0, points: 0 }, them: { goals: 0, points: 0 } };
+  const pts = (s) => Math.max(0, s.goals) * cfg.SCORE_VALUES.goal + Math.max(0, s.points);
+  const score = (s) => `${Math.max(0, s.goals)}-${String(Math.max(0, s.points)).padStart(2, '0')}`;
   for (const e of events) {
     let kind = null;
     const opp = oppScoreEntry(e);
     if (e.type === 'attack') kind = outcomeDef('attack', e.outcome).score;
     if (opp) kind = opp.kind;
     if (!kind) continue;
-    const v = cfg.SCORE_VALUES[kind] * (opp ? opp.n : 1);
-    if (e.type === 'attack') { u += v; us.push({ t: at(e), pts: u }); } else { o += v; them.push({ t: at(e), pts: o }); }
-    if (kind !== 'point' && v > 0) {
-      big.push({ team: e.type === 'attack' ? 'us' : 'them', half: e.half, timeMs: e.timeMs, kind, player: e.type === 'attack' ? e.player : null, running: `${u}-${o}` });
+    const n = opp ? opp.n : 1;
+    const team = opp ? 'them' : 'us';
+    if (kind === 'goal') run[team].goals += n; else run[team].points += n * cfg.SCORE_VALUES[kind];
+    (opp ? them : us).push({ t: at(e), pts: pts(run[team]) });
+    if (kind !== 'point' && n > 0) {
+      big.push({ team: e.type === 'attack' ? 'us' : 'them', half: e.half, timeMs: e.timeMs, kind, player: e.type === 'attack' ? e.player : null, running: `${score(run.us)} v ${score(run.them)}` });
     }
   }
   const halfMarks = Object.entries(offset).filter(([h]) => Number(h) > 1).map(([h, v]) => ({ half: Number(h), t: v }));
-  return { us, them, end: t, halfMarks, big, final: { us: u, them: o } };
+  return { us, them, end: t, halfMarks, big, final: { us: pts(run.us), them: pts(run.them) } };
 }
 
 // ---------- page 4: turnovers and cards ----------
@@ -214,8 +264,17 @@ export function turnoverReport(log, halves, lineup = [], tracked = true) {
   const players = [...byPlayer.values()]
     .map((r) => ({ ...r, net: r.won - r.lost }))
     .sort((a, b) => (a.player == null) - (b.player == null) || b.lost - a.lost || a.net - b.net || (a.player ?? 0) - (b.player ?? 0));
-  const most = players.filter((r) => r.player != null && r.lost > 0)[0] ?? null;
-  return { tracked, total: count('all'), halves: halves.map((h) => ({ half: h, ...count(h) })), players, mostLost: most };
+  const named = players.filter((r) => r.player != null && r.lost > 0);
+  const top = named.filter((r) => r.lost === named[0].lost); // more than one on a tie
+  return { tracked, total: count('all'), halves: halves.map((h) => ({ half: h, ...count(h) })), players, mostLost: named[0] ?? null, mostLostText: mostLostText(top) };
+}
+
+// "Byrne (6), 2"; ties name up to three players, then just count them.
+function mostLostText(top) {
+  if (!top.length) return '';
+  const n = top[0].lost;
+  if (top.length === 1) return `${top[0].name}, ${n}`;
+  return `${top.length <= 3 ? top.map((r) => r.name).join(', ') : `${top.length} players`}, ${n} each`;
 }
 
 // How the ball was lost (optional tap after a turnover): per half + total,
@@ -257,7 +316,13 @@ export function kickoutWho(log, team) {
   const kos = activeEvents(log).filter((e) => e.type === 'kickout' && e.team === team);
   const c = (won, contest) => kos.filter((e) => kickoutWeWon(e) === won && outcomeDef('kickout', e.outcome).contest === contest).length;
   const usWon = kos.filter(kickoutWeWon).length;
-  return { taken: kos.length, usWon: ratio(usWon, kos.length), usClean: c(true, 'clean'), usBreak: c(true, 'break'), themClean: c(false, 'clean'), themBreak: c(false, 'break'), out: kos.filter((e) => outcomeDef('kickout', e.outcome).contest === 'out').length };
+  // A kickout out of play is the other team's ball, so it sits on their side
+  // and clean + break + out adds up to the kickouts each team won.
+  return {
+    taken: kos.length,
+    usWon: ratio(usWon, kos.length), usClean: c(true, 'clean'), usBreak: c(true, 'break'), usOut: c(true, 'out'),
+    themWon: ratio(kos.length - usWon, kos.length), themClean: c(false, 'clean'), themBreak: c(false, 'break'), themOut: c(false, 'out'),
+  };
 }
 
 // End of the match so far, in match ms (for sin-bin and strength timing).
