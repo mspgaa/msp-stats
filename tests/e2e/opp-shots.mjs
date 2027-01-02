@@ -2,7 +2,7 @@
 // Checks score, stats screen, edit/move, missing-spot check, CSV and the 6-page PDF.
 import { OUT, open, setupMatch, click, tapPitch, MIN, liveMeta } from './lib.mjs';
 import { execSync } from 'node:child_process';
-const { browser, page, errors } = await open();
+const { browser, page, errors } = await open({ layout: 'tabs' }); // the fallback version; Next up is in next-up.mjs and full-match.mjs
 const fails = [];
 const check = (what, got, want) => { const ok = JSON.stringify(got) === JSON.stringify(want); console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}: ${JSON.stringify(got)}${ok ? '' : ` (want ${JSON.stringify(want)})`}`); if (!ok) fails.push(what); };
 await setupMatch(page, { oppShots: true });

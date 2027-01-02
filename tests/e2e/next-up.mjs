@@ -6,10 +6,10 @@ const fails = [];
 const check = (what, got, want) => { const ok = JSON.stringify(got) === JSON.stringify(want); console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}: ${JSON.stringify(got)}${ok ? '' : ` (want ${JSON.stringify(want)})`}`); if (!ok) fails.push(what); };
 const tab = () => page.locator('#tabs .on').getAttribute('data-mode');
 const tick = () => page.clock.fastForward(20000);
-await click(page, '[data-open-layout]'); await click(page, '[data-layout="next"]');
+check('the default', await page.locator('#navLayout').innerText(), 'Next up');
+await click(page, '[data-open-layout]'); check('two versions to pick from', await page.locator('#sheet [data-layout]').count(), 2);
 await page.screenshot({ path: OUT + '/next-pick.png' });
 await click(page, '#sheet [data-close]'); await page.clock.runFor(500);
-check('picked on Home', await page.locator('#navLayout').innerText(), 'Next up');
 await setupMatch(page, { oppShots: true });
 await click(page, '#clockToggle'); await tick();
 
@@ -34,6 +34,11 @@ check('no player: asks, with the kickout tab behind it', [await tab(), await pag
 await tick(); await click(page, '#sheet [data-set-scorer], #sheet .chip');
 const log = (await liveMeta(page)).log.filter((e) => !e.deleted).sort((a, b) => a.seq - b.seq);
 check('kickout is theirs, won by us', [log[1].type, log[1].team, log[1].outcome], ['kickout', 'theirs', 'lost_clean']);
+
+// Their "Dropped short" sits where a player button is on Attack: a double tap must not pick that player.
+await tick(); await click(page, '[data-mode="oppshot"]'); await tapPitch(page, 40, 20);
+const b = await page.locator('[data-oppshot="short"]').boundingBox(); await page.mouse.dblclick(b.x + b.width / 4, b.y + b.height / 4);
+check('double tap: tab moved on, no player picked', [await tab(), await page.locator('.panel .chip.on').count()], ['attack', 0]);
 
 await click(page, '#openHelp'); await click(page, '#sheet [data-open-layout]'); await click(page, '#sheet [data-layout="tabs"]'); await click(page, '#sheet [data-close]');
 await tick(); await tapPitch(page, 40, 120); await click(page, '[data-field-player]'); await click(page, '[data-attack="point"]');

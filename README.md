@@ -57,8 +57,7 @@ npm test
 | `src/ui/store.js` | Keeps and retries anything that didn't save; one tab at a time on a match | rarely |
 | `src/ui/` | The screen: `app.js` (buttons and wiring), `pitch-view.js` (drawing), `styles.css` | the look or layout changes |
 | `tests/` | Unit tests for everything above except the screen | you change a stat |
-| `src/ui/layouts.js`, `layout-board.*`, `layout-finger.*` | The match screen versions being compared (Tabs, Next up, One board, At the finger) | one is picked: delete the others |
-| `src/ui/store.js` | Saving with retry, one tab per match | rarely |
+| `src/ui/layouts.js` | The two match screen versions: Next up (default) and Tabs (fallback) | Tabs is no longer needed |
 
 **The rule:** the event log is the only stored stats data. Score, stats and maps are rebuilt from it every time,
 so fixing or deleting an event fixes everything.

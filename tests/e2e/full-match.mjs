@@ -21,7 +21,10 @@ let elapsed = 0;
 const at = async (min) => { const ms = min * MIN; if (ms > elapsed) await page.clock.fastForward(ms - elapsed); elapsed = ms; };
 const closeSheetIfOpen = async () => { if (await page.locator('#sheet[open]').count()) await click(page, '#sheet [data-close]'); };
 
+// Next up may have opened a kickout tab: a logger taps back to Attack for anything else.
+const attackTab = () => click(page, '[data-mode="attack"]');
 async function shotEv(player, outcome, x, y, { free = false, scorer = null, cancel = false } = {}) {
+  await attackTab();
   if (player != null) await click(page, `[data-field-player="${player}"]`);
   if (x != null) await tapPitch(page, x, y);
   if (free) await page.locator('#fromFree').check();
@@ -33,7 +36,7 @@ async function shotEv(player, outcome, x, y, { free = false, scorer = null, canc
     else await click(page, '[data-scorer-skip]');
   }
 }
-async function toEv(kind, player) { await click(page, `[data-field-player="${player}"]`); await click(page, `[data-to="${kind}"]`); }
+async function toEv(kind, player) { await attackTab(); await click(page, `[data-field-player="${player}"]`); await click(page, `[data-to="${kind}"]`); }
 async function opp(kind, delta = 1) {
   await click(page, '#oppScoreBtn');
   await click(page, `#sheet [data-opp="${kind}"][data-delta="${delta}"]`);
@@ -46,6 +49,7 @@ async function ko(team, we, contest, x, y) {
   await click(page, '[data-mode="attack"]');
 }
 async function card(teamName, colour, player) {
+  await attackTab();
   await click(page, '[data-card-start]');
   if (teamName === 'theirs') await click(page, '[data-card-team="theirs"]');
   await click(page, `[data-card-colour="${colour}"]`);
@@ -53,6 +57,7 @@ async function card(teamName, colour, player) {
   await click(page, '[data-card-log]');
 }
 async function sub(on, off, blood = false) {
+  await attackTab();
   await click(page, '[data-sub-start]');
   await click(page, `[data-sub-on="${idOf(on)}"]`);
   if (blood) await page.locator('#bloodSub').check();

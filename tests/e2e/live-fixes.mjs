@@ -2,7 +2,7 @@
 // the next half early, the edit sheet, subs that no longer fit, no-spot and arc
 // questions, and nothing carried over into the next match.
 import { OUT, open, setupMatch, click, tapTwice, tapPitch, MIN, liveMeta } from './lib.mjs';
-const { browser, page, errors } = await open();
+const { browser, page, errors } = await open({ layout: 'tabs' }); // the fallback version; Next up is in next-up.mjs and full-match.mjs
 const fails = [];
 const check = (what, got, want) => { const ok = JSON.stringify(got) === JSON.stringify(want); console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}: ${JSON.stringify(got)}${ok ? '' : ` (want ${JSON.stringify(want)})`}`); if (!ok) fails.push(what); };
 const active = async () => (await liveMeta(page)).log.filter((e) => !e.deleted).sort((a, b) => a.half - b.half || a.seq - b.seq);

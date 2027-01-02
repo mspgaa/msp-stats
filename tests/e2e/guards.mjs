@@ -1,7 +1,7 @@
 // Oola 2026-12-13 guards: a second kickout in a row needs a second tap, and a
 // shot spot in the shooter's own half (beyond the 65) is moved to the other end.
 import { open, setupMatch, click, tapPitch, MIN, liveMeta } from './lib.mjs';
-const { browser, page, errors } = await open();
+const { browser, page, errors } = await open({ layout: 'tabs' }); // the fallback version; Next up is in next-up.mjs and full-match.mjs
 const fails = [];
 const check = (what, got, want) => { const ok = JSON.stringify(got) === JSON.stringify(want); console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}: ${JSON.stringify(got)}${ok ? '' : ` (want ${JSON.stringify(want)})`}`); if (!ok) fails.push(what); };
 const active = async () => (await liveMeta(page)).log.filter((e) => !e.deleted);

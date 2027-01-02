@@ -74,28 +74,7 @@ export function createPitch(container, { onTap, half = false }) {
     t.textContent = text;
   }
 
-  function drawKickout(k, size = 1) {
-    if (k.x == null) return;
-    const won = kickoutWeWon(k);
-    const contest = outcomeDef('kickout', k.outcome).contest;
-    if (contest === 'out') {
-      el('path', { d: `M ${k.x - 1.4} ${k.y - 1.4} L ${k.x + 1.4} ${k.y + 1.4} M ${k.x - 1.4} ${k.y + 1.4} L ${k.x + 1.4} ${k.y - 1.4}`, class: 'ko-out' }, marks);
-      return;
-    }
-    const clean = contest === 'clean';
-    // Lost is a ring: a little smaller, so its edge ends up the same size.
-    const r = ((clean ? 1.7 : 1.1) - (won ? 0 : 0.3)) * size; // bigger on a small map
-    el('circle', { cx: k.x, cy: k.y, r, class: `ko ${won ? 'won' : 'lost'} ${clean ? 'clean' : 'break'}` }, marks);
-  }
-
-  // Among shots, a kickout gets a line from the kick so it can't pass for one.
-  function lastKickout(k) {
-    if (k.x == null) return;
-    el('line', { x1: W / 2, y1: k.team === 'ours' ? 20 : L - 20, x2: k.x, y2: k.y, class: 'ko-line' }, marks);
-    drawKickout(k);
-  }
-
-  // view: { dir, mode: 'attack'|'kickout'|'both', shots, kickouts, koTeam, koZones, pending, markSize }
+  // view: { dir, mode: 'attack'|'kickout', shots, kickouts, koTeam, koZones, pending, markSize }
   function render(view) {
     dir = view.dir;
     // Half view: attacking goal (far end) at the top, attacker's left on the left.
@@ -104,7 +83,7 @@ export function createPitch(container, { onTap, half = false }) {
     labels.replaceChildren();
     zoneLines.replaceChildren();
 
-    if (view.mode !== 'kickout') {
+    if (view.mode === 'attack') {
       for (const s of view.shots) {
         if (s.x == null) continue;
         // Goal: big ringed marker. 2-pointer: point marker with an orange centre.
@@ -116,9 +95,7 @@ export function createPitch(container, { onTap, half = false }) {
         if (goal) el('circle', { cx: s.x, cy: s.y, r: r + 0.9, class: 'shot-ring' }, marks);
         if (s.outcome === 'two_point') el('circle', { cx: s.x, cy: s.y, r: 1.3, class: 'shot-two' }, marks);
       }
-      if (view.mode === 'attack') for (const k of view.kickouts ?? []) lastKickout(k);
-    }
-    if (view.mode !== 'attack') {
+    } else {
       // Kickout zones: thirds across the pitch, depth lines from the kicking goal.
       const team = view.koTeam;
       const fromGoal = (d) => (team === 'ours' ? d : L - d);
@@ -127,8 +104,20 @@ export function createPitch(container, { onTap, half = false }) {
       if (view.showZones) for (const d of [cfg.KICKOUT.midStartM, longStartM(cfg)]) el('line', { x1: 0, y1: fromGoal(d), x2: W, y2: fromGoal(d), class: 'zone-line' }, zoneLines);
       if (view.showZones) for (const f of [1 / 3, 2 / 3]) el('line', { x1: W * f, y1: 0, x2: W * f, y2: L, class: 'zone-line' }, zoneLines);
       // Where the kickout is taken from: middle of the kicking team's 20 m line
-      if (team) el('circle', { cx: W / 2, cy: fromGoal(20), r: 1.2, class: 'ko-spot' }, marks);
-      for (const k of view.kickouts) if (view.mode === 'both') lastKickout(k); else drawKickout(k, view.markSize);
+      el('circle', { cx: W / 2, cy: fromGoal(20), r: 1.2, class: 'ko-spot' }, marks);
+      for (const k of view.kickouts) {
+        if (k.x == null) continue;
+        const won = kickoutWeWon(k);
+        const contest = outcomeDef('kickout', k.outcome).contest;
+        if (contest === 'out') {
+          el('path', { d: `M ${k.x - 1.4} ${k.y - 1.4} L ${k.x + 1.4} ${k.y + 1.4} M ${k.x - 1.4} ${k.y + 1.4} L ${k.x + 1.4} ${k.y - 1.4}`, class: 'ko-out' }, marks);
+          continue;
+        }
+        const clean = contest === 'clean';
+        // Lost is a ring: a little smaller, so its edge ends up the same size.
+        const r = ((clean ? 1.7 : 1.1) - (won ? 0 : 0.3)) * (view.markSize ?? 1); // bigger on a small map
+        el('circle', { cx: k.x, cy: k.y, r, class: `ko ${won ? 'won' : 'lost'} ${clean ? 'clean' : 'break'}` }, marks);
+      }
       ZONE_DEPTHS.forEach((depth, di) => ZONE_WIDTHS.forEach((width, wi) => {
         const z = view.koZones[`${depth}-${width}`];
         if (!view.showZones || !z?.total) return;
@@ -146,11 +135,5 @@ export function createPitch(container, { onTap, half = false }) {
     }
   }
 
-  // Where a spot (metres) is on the screen, in px.
-  function toScreen(x, y) {
-    const { vx, vy } = toView(x, y, dir, cfg);
-    return new DOMPoint(vx, vy).matrixTransform(svg.getScreenCTM());
-  }
-
-  return { render, toScreen };
+  return { render };
 }

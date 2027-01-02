@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { nextTab } from '../src/ui/layouts.js';
+import { getLayout, nextTab, setLayout } from '../src/ui/layouts.js';
 
 const all = { kickouts_ours: true, kickouts_theirs: true, opp_shots: true };
 const next = (type, outcome, tracked = all, more = {}) => nextTab({ type, outcome, ...more }, tracked);
@@ -24,4 +24,19 @@ test('next up: ball still in play', () => {
 test('next up: never opens a kickout tab that is not tracked', () => {
   assert.equal(next('attack', 'point', { kickouts_ours: true }), 'attack');
   assert.equal(next('opp_shot', 'wide', { kickouts_theirs: true }), 'attack');
+});
+
+test('match screen: Next up unless Tabs was picked', () => {
+  const real = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const store = {};
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: (k) => store[k] ?? null, setItem: (k, v) => { store[k] = v; } } });
+  try {
+    assert.equal(getLayout(), 'next');
+    setLayout('tabs');
+    assert.equal(getLayout(), 'tabs');
+    store['msp.layout'] = 'board'; // a version that is gone
+    assert.equal(getLayout(), 'next');
+  } finally {
+    if (real) Object.defineProperty(globalThis, 'localStorage', real); else delete globalThis.localStorage;
+  }
 });

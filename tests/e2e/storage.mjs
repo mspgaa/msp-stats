@@ -10,7 +10,7 @@ const check = (w, g, x) => { const ok = JSON.stringify(g) === JSON.stringify(x);
 const ROOT = new URL('../../', import.meta.url);
 const SAMPLE = new URL('analysis/sample-data/2027-03-06_ballyvale_match.zip', ROOT).pathname;
 
-let { browser, ctx, page, errors } = await open();
+let { browser, ctx, page, errors } = await open({ layout: 'tabs' }); // the fallback version; Next up is in next-up.mjs and full-match.mjs
 const text = (sel, p = page) => p.locator(sel).textContent();
 const shown = (id, p = page) => p.locator(`#${id}`).isVisible();
 const line = async (p = page) => ((await shown('unsaved', p)) ? text('#unsaved', p) : '');
