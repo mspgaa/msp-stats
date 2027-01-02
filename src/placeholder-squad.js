@@ -1,28 +1,29 @@
-// Placeholder squad, loaded only when the squad list on the device is empty.
-// Numbers are just the order on the sheet, not shirt numbers.
-// Replace via "Edit team list" (or delete this file's contents) once the real list is ready.
+// Starter team list, loaded only when the list on the device is empty.
+// MADE-UP NAMES (trees): this repo is public, so never put a real team list
+// here. The real one is typed in the app (Team list) and stays on the device.
+// Numbers are just the order on the list, not shirt numbers.
 export const PLACEHOLDER_SQUAD = `
-1, Muiris Ahern
-2, Shane Barry
-3, Amhlaoibh Bohane
-4, David Bridgeman
-5, Jack Dervan
-6, Jake Foley
-7, James Garvey
-8, Brendan Giltenane
-9, Brian Hassett
-10, Rob Hegarty
-11, John Hutton
-12, Diarmaid Hynes
-13, James Killian
-14, George Lloyd
-15, Tom Lloyd
-16, Caoilte McAlinden
-17, Conor Mangan
-18, Mark Moroney
-19, Rory Mullins
-20, Eoin O'Hagan
-21, Eoin Bosco Ryan
-22, Jack Somers
-23, Conor White
+1, Adam Ash
+2, Ben Alder
+3, Colm Aspen
+4, Daniel Beech
+5, Fionn Birch
+6, Kevin Bramble
+7, Liam Cedar
+8, Martin Elderwood
+9, Barry Hazelgrove
+10, Ross Heather
+11, Jim Holly
+12, Declan Juniper
+13, Peter Laurel
+14, Gary Larch
+15, Ted Larch
+16, Cathal McHawthorn
+17, Niall Maple
+18, Owen Myrtle
+19, Paul Oakley
+20, Evan O'Hornbeam
+21, Ned Joe Rowan
+22, Sam Spruce
+23, Will Willow
 `;

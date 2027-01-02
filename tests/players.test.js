@@ -41,11 +41,11 @@ test('profile adds up scores, shots, turnovers and cards over matches', () => {
   a.mk('attack', 'point', me).deleted = true;
   const b = makeLog();
   b.mk('attack', 'point', me);
-  const lineup = line([['p14', 'Tom Lloyd', 14], ['p13', 'Joe Daly', 13]]);
+  const lineup = line([['p14', 'Ted Larch', 14], ['p13', 'Joe Daly', 13]]);
   const { matches, players } = linkPlayers([
     { meta: { id: 'm1', date: '2027-01-01', opposition: 'A', tracked: { turnovers: true }, lineup }, log: a.log },
     { meta: { id: 'm2', date: '2027-02-01', opposition: 'B', tracked: {}, lineup }, log: b.log },
-  ], [{ id: 'p14', name: 'Tom Lloyd', number: 14, position: 'FF' }]);
+  ], [{ id: 'p14', name: 'Ted Larch', number: 14, position: 'FF' }]);
   const p = playerProfile(players.find((x) => x.id === 'p14'), matches);
   assert.deepEqual([p.games, p.started, p.tags, p.listed], [2, 2, ['FOR'], true]);
   assert.deepEqual(p.score, { goals: 1, points: 3, total: 6 });
@@ -59,7 +59,7 @@ test('profile adds up scores, shots, turnovers and cards over matches', () => {
 test('games: a sub counts once on, an unused sub does not', () => {
   const a = makeLog();
   a.mk('sub', 'standard', { player: 16, playerId: 's1', offPlayer: 14, offPlayerId: 'p14' });
-  const lineup = line([['p14', 'Tom Lloyd', 14], ['s1', 'Sub One', 16, 'sub'], ['s2', 'Sub Two', 17, 'sub']]);
+  const lineup = line([['p14', 'Ted Larch', 14], ['s1', 'Sub One', 16, 'sub'], ['s2', 'Sub Two', 17, 'sub']]);
   const { matches, players } = linkPlayers([{ meta: { id: 'm1', lineup }, log: a.log }], []);
   const games = Object.fromEntries(players.map((p) => { const r = playerProfile(p, matches); return [p.id, [r.games, r.started]]; }));
   assert.deepEqual(games, { p14: [1, 1], s1: [1, 0], s2: [0, 0] });
@@ -84,9 +84,9 @@ test('same player under a new id (new iPad, imported matches) is one profile', (
   const b = makeLog();
   b.mk('attack', 'goal', { player: 14, playerId: 'new' });
   const { matches, players } = linkPlayers([
-    { meta: { id: 'm1', lineup: line([['old', 'tom  lloyd', 14]]) }, log: a.log },
-    { meta: { id: 'm2', lineup: line([['new', 'Tom Lloyd', 14]]) }, log: b.log },
-  ], [{ id: 'new', name: 'Tom Lloyd', position: '' }]);
+    { meta: { id: 'm1', lineup: line([['old', 'ted  larch', 14]]) }, log: a.log },
+    { meta: { id: 'm2', lineup: line([['new', 'Ted Larch', 14]]) }, log: b.log },
+  ], [{ id: 'new', name: 'Ted Larch', position: '' }]);
   assert.equal(players.length, 1);
   assert.deepEqual([playerProfile(players[0], matches).games, playerProfile(players[0], matches).score.total], [2, 4]);
 });

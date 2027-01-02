@@ -37,7 +37,7 @@ check('double tap on the player: only the player', [(await active()).map((e) => 
 check('no spot shows', (await box())[1], 'No spot. Tap the pitch');
 await tapPitch(page, 40, 120);
 check('pitch tap fills it', [Math.round((await last()).x), Math.round((await last()).y)], [40, 120]);
-check('box: result first', await box(), ['Point', "1' Hutton J."]);
+check('box: result first', await box(), ['Point', "1' Holly J."]);
 await at(2); await click(page, '[data-field-player="14"]'); await click(page, '[data-attack="wide"]');
 await click(page, '[data-field-player="9"]'); // any other tap: the next pitch tap is for the next shot
 await tapPitch(page, 30, 118);
@@ -66,7 +66,7 @@ check('double tap on Redo puts it back', (await active()).length, n);
 
 // 5. Move spot: says what is moving; any other tap ends it.
 await click(page, '.strip [data-recent]'); await click(page, '[data-move]');
-check('hint says what is moving', await hint(), "Moving: 5' Lloyd G. Point Cancel");
+check('hint says what is moving', await hint(), "Moving: 5' Larch G. Point Cancel");
 await click(page, '[data-mode="ours"]');
 check('a tab ends it', await hint(), 'Tap where the kickout landed');
 const spot = [(await last()).x, (await last()).y];

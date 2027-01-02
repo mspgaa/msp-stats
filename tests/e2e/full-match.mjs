@@ -85,7 +85,7 @@ await at(8); await shotEv(14, 'point', 42, 118, { free: true });
 await at(9); await shotEv(15, 'goal', 45, 130);
 await at(10); await shotEv(12, 'two_point', 70, 100);
 await at(11); await card('ours', 'black', 11);
-await at(11.5); check('sin-bin pill counts down', (await page.locator('#sinbin').textContent()).replace(/\s+/g, ' ').trim(), '14 v 15#11 Hutton 9:30');
+await at(11.5); check('sin-bin pill counts down', (await page.locator('#sinbin').textContent()).replace(/\s+/g, ' ').trim(), '14 v 15#11 Holly 9:30');
 await at(12); await shotEv(9, 'point', 50, 120); await click(page, '#stripUndo');
 await at(13); await opp('goal');
 await at(14); await shotEv(10, 'blocked', 50, 112);

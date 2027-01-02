@@ -21,7 +21,7 @@ function match(meta = {}) {
     mk('kickout', 'won_clean', { team: 'ours', x: 10, y: 30 }, { half });
     mk('kickout', 'lost_break', { team: 'theirs', x: 80, y: 100 }, { half });
   }
-  return { meta: { id: 'm', date: '2027-05-01', tracked: {}, lineup: [{ playerId: 'p14', name: 'Tom Lloyd', number: 14, role: 'start' }], ...meta }, log };
+  return { meta: { id: 'm', date: '2027-05-01', tracked: {}, lineup: [{ playerId: 'p14', name: 'Ted Larch', number: 14, role: 'start' }], ...meta }, log };
 }
 
 test('not confident: a flagged half leaves the percentages, never the score', () => {
@@ -91,8 +91,8 @@ test('kickouts: their side is turned to our left and right, not tracked is not 0
 
 test('turnovers: only from matches that tracked them', () => {
   const on = match({ id: 'm2', tracked: { turnovers: true } });
-  const t = seasonTurnovers([match(), on], new Map([['p14', 'Tom Lloyd']]));
-  assert.deepEqual([t.from, t.of, t.lost, t.lostInAttack, t.lostHow.error, t.players[0].name, t.players[0].lost], [1, 2, 2, 2, 2, 'Tom Lloyd', 2]);
+  const t = seasonTurnovers([match(), on], new Map([['p14', 'Ted Larch']]));
+  assert.deepEqual([t.from, t.of, t.lost, t.lostInAttack, t.lostHow.error, t.players[0].name, t.players[0].lost], [1, 2, 2, 2, 2, 'Ted Larch', 2]);
   assert.match(turnoversHtml(t, []), /From <b>1 of 2<\/b> matches/);
   const none = turnoversHtml(seasonTurnovers([match()]), []);
   assert.match(none, /not tracked/);

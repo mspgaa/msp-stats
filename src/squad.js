@@ -131,7 +131,7 @@ export function shortTeam(name, max = CONFIG.SHORT_NAME_MAX) {
   return words.length > 1 ? words.slice(0, 3).map((w) => w[0].toUpperCase()).join('') : name.slice(0, max);
 }
 
-// "Eoin Bosco Ryan" -> "Ryan E." (for the player buttons)
+// "Ned Joe Rowan" -> "Rowan N." (for the player buttons)
 export function surnameInitial(name) {
   const { first, surname } = splitName(name);
   return first ? `${surname} ${first[0].toUpperCase()}.` : surname;

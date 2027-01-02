@@ -27,14 +27,14 @@ check('flip mid-half arms first', [await page.locator('#flip').textContent(), aw
 await page.clock.fastForward(5000);
 check('arm wears off', await page.locator('#flip').textContent(), 'Flip ends');
 await click(page, '#stripUndo');
-check('undo shows redo', (await page.locator('#strip .last').innerText()).replace(/\s+/g, ' '), "Undone: Point 1' Lloyd G. Redo");
+check('undo shows redo', (await page.locator('#strip .last').innerText()).replace(/\s+/g, ' '), "Undone: Point 1' Larch G. Redo");
 check('score after undo', await page.locator('#scoreUs').textContent(), '0-00 (0)');
 await click(page, '#stripRedo');
 check('score after redo', await page.locator('#scoreUs').textContent(), '0-01 (1)');
 await click(page, '[data-sub-start]'); await click(page, '[data-sub-on] >> nth=0'); await click(page, '[data-field-player="9"]');
-check('sub label', (await page.locator('#strip .tx').innerText()).split('\n'), ['McAlinden C. on', "1' Hassett B. off"]);
+check('sub label', (await page.locator('#strip .tx').innerText()).split('\n'), ['McHawthorn C. on', "1' Hazelgrove B. off"]);
 await click(page, '[data-card-start]'); await click(page, '[data-card-colour="black"]'); await click(page, '[data-card-player="14"]'); await click(page, '[data-card-log]');
-check('card label', (await page.locator('#strip .tx').innerText()).split('\n'), ['Black card', "1' Lloyd G."]);
+check('card label', (await page.locator('#strip .tx').innerText()).split('\n'), ['Black card', "1' Larch G."]);
 // finish quickly, then delete it
 await click(page, '#nextHalf'); await tapTwice(page, '[data-confirm-half]');
 await click(page, '#nextHalf'); await tapTwice(page, '[data-end-match]');

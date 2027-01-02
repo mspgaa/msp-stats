@@ -15,7 +15,7 @@ test('season: results, totals, conversion and scorers', () => {
   b.mk('attack', 'two_point', { player: 11, playerId: 'p11' });
   b.mk('opp_score', 'goal', { team: 'theirs', delta: 1 });
   assert.equal(matchResult({}, a.log).result, 'W');
-  const s = seasonSummary([{ meta: {}, log: a.log }, { meta: {}, log: b.log }], new Map([['p14', 'Lloyd T.']]));
+  const s = seasonSummary([{ meta: {}, log: a.log }, { meta: {}, log: b.log }], new Map([['p14', 'Larch T.']]));
   assert.deepEqual([s.played, s.won, s.drawn, s.lost], [2, 1, 0, 1]);
   assert.deepEqual(s.for, { goals: 1, points: 2, total: 5 });
   assert.deepEqual(s.against, { goals: 1, points: 1, total: 4 });
@@ -23,5 +23,5 @@ test('season: results, totals, conversion and scorers', () => {
   assert.equal(s.shooting.pct, 67); // 2 / 3 shots
   assert.equal(s.kickoutsKept.pct, 100);
   assert.equal(s.theirKickoutsWon.pct, 100);
-  assert.deepEqual(s.scorers.map((x) => [x.name, x.total]), [['Lloyd T.', 3], ['#11', 2]]);
+  assert.deepEqual(s.scorers.map((x) => [x.name, x.total]), [['Larch T.', 3], ['#11', 2]]);
 });
